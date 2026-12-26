@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/onno-drive/onno/internal/auth"
+	"github.com/onno-drive/onno/internal/blobs"
 	"github.com/onno-drive/onno/internal/httpapi"
 	"github.com/onno-drive/onno/internal/store"
 	"github.com/onno-drive/onno/web"
@@ -42,8 +43,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runHub(args[1:], stdout, stderr)
 	case "admin":
 		return runAdmin(args[1:], stdout, stderr)
+	case "ls":
+		return runLS(args[1:], stdout, stderr)
+	case "get":
+		return runGet(args[1:], stdout, stderr)
+	case "put":
+		return runPut(args[1:], stdout, stderr)
+	case "mv":
+		return runMV(args[1:], stdout, stderr)
+	case "rm":
+		return runRM(args[1:], stdout, stderr)
 	case "connect", "sync", "mount", "unmount", "mcp", "status", "ignored",
-		"resolve", "ls", "get", "put", "mv", "rm", "search", "history", "restore-file",
+		"resolve", "search", "history", "restore-file",
 		"backup", "restore", "upgrade", "uninstall":
 		// Verify embedded web UI is wired into the binary.
 		_ = web.DistFS
@@ -87,6 +98,12 @@ func runHub(args []string, stdout, stderr io.Writer) int {
 	trustedProxies := fs.String("trusted-proxies", "127.0.0.1/32,::1/128", "comma-separated CIDRs/IPs trusted for X-Forwarded-* headers")
 	allowInsecure := fs.Bool("allow-insecure-http", false, "allow plaintext HTTP on non-loopback interfaces (NOT recommended)")
 	maxHashes := fs.Int("max-concurrent-hashes", defaultMaxConcurrentHashes(), "maximum concurrent Argon2id password hashes")
+	s3Endpoint := fs.String("s3-endpoint", "", "optional S3-compatible endpoint URL for blob storage")
+	s3Bucket := fs.String("s3-bucket", "", "S3 bucket name (required when --s3-endpoint is set)")
+	s3Region := fs.String("s3-region", "us-east-1", "S3 region")
+	s3AccessKey := fs.String("s3-access-key", os.Getenv("ONNO_S3_ACCESS_KEY"), "S3 access key ID (or ONNO_S3_ACCESS_KEY)")
+	s3SecretKey := fs.String("s3-secret-key", os.Getenv("ONNO_S3_SECRET_KEY"), "S3 secret access key (or ONNO_S3_SECRET_KEY)")
+	s3PathStyle := fs.Bool("s3-path-style", true, "use S3 path-style URLs")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -117,6 +134,33 @@ func runHub(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "Onno initial setup required. One-time setup code: %s\n", code)
 	}
 
+	var blobStore blobs.BlobStore
+	if strings.TrimSpace(*s3Endpoint) != "" {
+		settings := store.DefaultHubSettings()
+		if meta, err := st.GetHubMeta(ctx); err == nil {
+			settings = meta.Settings
+		}
+		blobStore, err = blobs.NewS3Store(blobs.S3Config{
+			Endpoint:        *s3Endpoint,
+			Region:          *s3Region,
+			Bucket:          *s3Bucket,
+			AccessKeyID:     *s3AccessKey,
+			SecretAccessKey: *s3SecretKey,
+			PathStyle:       *s3PathStyle,
+			CacheDir:        filepath.Join(*dataDir, "s3-cache"),
+			CacheMaxBytes:   settings.S3LRUCacheBytes,
+			ReservePolicy: blobs.ReservePolicy{
+				Percent:  settings.DiskReservePercent,
+				MinBytes: settings.DiskReserveMinBytes,
+				MaxBytes: settings.DiskReserveMaxBytes,
+			},
+		})
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "onno hub: configure s3 blob store: %v\n", err)
+			return 1
+		}
+	}
+
 	srv, err := httpapi.NewServer(st, authSvc, httpapi.ServerConfig{
 		Version:           Version,
 		ListenAddr:        *listen,
@@ -126,6 +170,7 @@ func runHub(args []string, stdout, stderr io.Writer) int {
 		TrustedProxies:    []string{*trustedProxies},
 		AllowInsecureHTTP: *allowInsecure,
 		Logger:            logger,
+		BlobStore:         blobStore,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno hub: configure server: %v\n", err)

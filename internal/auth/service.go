@@ -757,6 +757,39 @@ func (s *Service) AuthorizePath(ctx context.Context, p *Principal, rawPath, requ
 	return nil
 }
 
+// CanAccessPath performs the exact same privilege-ceiling check as AuthorizePath without writing
+// an audit_log entry on denial. Used for filtering listings and access-controlled deduplication.
+func (s *Service) CanAccessPath(ctx context.Context, p *Principal, rawPath, requiredMode string) bool {
+	if p == nil {
+		return false
+	}
+	normPath, err := NormalizePathPrefix(rawPath)
+	if err != nil {
+		return false
+	}
+	user, err := s.store.GetUserByID(ctx, p.User.ID)
+	if err != nil || user.DisabledAt != nil {
+		return false
+	}
+	if p.Token != nil {
+		tok, err := s.store.GetTokenByID(ctx, p.Token.ID)
+		if err != nil || tok.RevokedAt != nil || (tok.ExpiresAt != nil && !s.now().UTC().Before(*tok.ExpiresAt)) {
+			return false
+		}
+		if !GrantsAllow(tok.Grants, normPath, requiredMode) {
+			return false
+		}
+	}
+	if user.Role == store.RoleAdmin {
+		return true
+	}
+	userGrants, err := s.store.GetUserGrants(ctx, user.ID)
+	if err != nil {
+		return false
+	}
+	return GrantsAllow(userGrants, normPath, requiredMode)
+}
+
 // DisableUser enables or disables a user account (admin only). Disabling also revokes all active sessions.
 func (s *Service) DisableUser(ctx context.Context, adminActor *Principal, userID string, disabled bool, ip string) error {
 	if !adminActor.IsAdminSession() {

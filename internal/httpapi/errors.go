@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	"github.com/onno-drive/onno/internal/auth"
+	"github.com/onno-drive/onno/internal/blobs"
+	"github.com/onno-drive/onno/internal/drive"
 	"github.com/onno-drive/onno/internal/store"
 )
 
@@ -49,12 +51,30 @@ func decodeJSON(r *http.Request, dst any) error {
 }
 
 func writeDomainError(w http.ResponseWriter, err error) {
+	var conflictErr *drive.ConflictError
+	if errors.As(err, &conflictErr) {
+		details := map[string]any{
+			"current_revision": conflictErr.CurrentRevision,
+		}
+		if conflictErr.CurrentSHA256 != "" {
+			details["current_sha256"] = conflictErr.CurrentSHA256
+		}
+		if conflictErr.Author != "" {
+			details["author"] = conflictErr.Author
+		}
+		if conflictErr.UpdatedAt != nil {
+			details["updated_at"] = conflictErr.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
+		}
+		writeError(w, http.StatusConflict, "conflict", conflictErr.Error(), details)
+		return
+	}
+
 	switch {
 	case errors.Is(err, auth.ErrUnauthorized):
 		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required or invalid credentials", nil)
 	case errors.Is(err, auth.ErrUserDisabled):
 		writeError(w, http.StatusForbidden, "user_disabled", "user account is disabled", nil)
-	case errors.Is(err, auth.ErrForbidden):
+	case errors.Is(err, auth.ErrForbidden), errors.Is(err, drive.ErrForbidden):
 		writeError(w, http.StatusForbidden, "forbidden", "permission denied", nil)
 	case errors.Is(err, auth.ErrInvalidSetupCode):
 		writeError(w, http.StatusForbidden, "invalid_setup_code", "invalid or missing one-time setup code", nil)
@@ -64,11 +84,18 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invite_invalid", "invite is invalid, expired, or already used", nil)
 	case errors.Is(err, auth.ErrConnectInvalid):
 		writeError(w, http.StatusBadRequest, "connect_code_invalid", "connect code is invalid, expired, or already used", nil)
-	case errors.Is(err, auth.ErrInvalidInput), errors.Is(err, auth.ErrInvalidPath), errors.Is(err, auth.ErrPasswordTooShort):
+	case errors.Is(err, blobs.ErrInsufficientStorage), errors.Is(err, drive.ErrInsufficientStorage):
+		writeError(w, http.StatusInsufficientStorage, "insufficient_storage", err.Error(), nil)
+	case errors.Is(err, drive.ErrFileTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "file_too_large", err.Error(), nil)
+	case errors.Is(err, auth.ErrInvalidInput), errors.Is(err, auth.ErrInvalidPath), errors.Is(err, auth.ErrPasswordTooShort),
+		errors.Is(err, drive.ErrInvalidPath), errors.Is(err, drive.ErrInvalidRequest),
+		errors.Is(err, drive.ErrChunkMismatch), errors.Is(err, drive.ErrMissingChunks), errors.Is(err, drive.ErrUploadExpired),
+		errors.Is(err, blobs.ErrChecksumMismatch), errors.Is(err, blobs.ErrChunkTooLarge), errors.Is(err, blobs.ErrInvalidHash):
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, drive.ErrNotFound), errors.Is(err, blobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "resource not found", nil)
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, store.ErrConflict), errors.Is(err, drive.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", "resource already exists", nil)
 	default:
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error", nil)

@@ -54,8 +54,8 @@ func TestStoreWALPragmasAndHubMeta(t *testing.T) {
 	if meta.InstanceID == "" {
 		t.Fatalf("expected non-empty instance_id")
 	}
-	if meta.SchemaVersion != 1 {
-		t.Fatalf("expected schema_version=1, got %d", meta.SchemaVersion)
+	if meta.SchemaVersion != LatestSchemaVersion() {
+		t.Fatalf("expected schema_version=%d, got %d", LatestSchemaVersion(), meta.SchemaVersion)
 	}
 	if meta.Settings.RetentionDays != 90 || meta.Settings.AgentReadsPerMin != 600 || meta.Settings.AgentWritesPerMin != 120 {
 		t.Fatalf("unexpected default settings: %+v", meta.Settings)
@@ -78,33 +78,34 @@ func TestStorePreMigrationBackup(t *testing.T) {
 	}
 	_ = st1.Close()
 
-	// Re-open with a synthetic v2 migration to verify automatic timestamped pre-migration backup.
-	migsV2 := append([]migration{}, schemaMigrations...)
-	migsV2 = append(migsV2, migration{
-		version: 2,
-		name:    "test_v2_column",
-		sql:     `CREATE TABLE IF NOT EXISTS test_v2_marker (id INTEGER PRIMARY KEY);`,
+	// Re-open with a synthetic next migration to verify automatic timestamped pre-migration backup.
+	nextVer := LatestSchemaVersion() + 1
+	migsNext := append([]migration{}, schemaMigrations...)
+	migsNext = append(migsNext, migration{
+		version: nextVer,
+		name:    "test_next_column",
+		sql:     `CREATE TABLE IF NOT EXISTS test_next_marker (id INTEGER PRIMARY KEY);`,
 	})
 
 	fixedNow := func() time.Time { return time.Date(2026, 6, 1, 12, 30, 0, 0, time.UTC) }
-	st2, err := openWithMigrations(ctx, dbPath, migsV2, fixedNow)
+	st2, err := openWithMigrations(ctx, dbPath, migsNext, fixedNow)
 	if err != nil {
-		t.Fatalf("v2 open: %v", err)
+		t.Fatalf("next open: %v", err)
 	}
 	defer func() { _ = st2.Close() }()
 
 	meta2, err := st2.GetHubMeta(ctx)
 	if err != nil {
-		t.Fatalf("GetHubMeta v2: %v", err)
+		t.Fatalf("GetHubMeta next: %v", err)
 	}
-	if meta2.SchemaVersion != 2 {
-		t.Fatalf("expected schema_version=2, got %d", meta2.SchemaVersion)
+	if meta2.SchemaVersion != nextVer {
+		t.Fatalf("expected schema_version=%d, got %d", nextVer, meta2.SchemaVersion)
 	}
 	if meta2.InstanceID != meta1.InstanceID {
 		t.Fatalf("expected instance_id preserved across migration")
 	}
 
-	expectedBackup := filepath.Join(dir, "onno.db.pre-migrate-v1-20260601T123000Z.bak")
+	expectedBackup := filepath.Join(dir, "onno.db.pre-migrate-v2-20260601T123000Z.bak")
 	info, err := os.Stat(expectedBackup)
 	if err != nil {
 		t.Fatalf("expected pre-migration backup %q to exist: %v", expectedBackup, err)
