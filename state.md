@@ -3,8 +3,8 @@
 > **First file every new agent must read.** Update this file whenever you claim a ticket, record a decision, hit a blocker, or finish verification. Follow all rules in [AGENTS.md](AGENTS.md).
 
 ## Current Status
-- **Phase**: Implementing `T-01` (Repo Scaffolding, Linting, Test Harness & CI).
-- **Next Action**: Complete `T-01` scaffolding, verify locally, and hand off to fresh reviewer agent.
+- **Phase**: `T-01` implemented; handed off to fresh reviewer agent.
+- **Next Action**: Fresh reviewer independently verifies `T-01` acceptance criteria and signs off.
 - **Active Blockers**: None.
 - **Unverified Platforms/Targets**: None recorded yet (to be populated starting in `T-02` and `T-12`).
 
@@ -21,7 +21,7 @@ Status values: `todo` | `in-progress` | `in-review` | `done` | `blocked`
 
 | Ticket | Title | Type | Status | Owner | Branch | Blockers | Proof of Completion |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **T-01** | Repo Scaffolding, Linting, Test Harness & CI | Scaffolding | `in-progress` | `builder-t01` | `feat/t01-scaffolding` | None | — |
+| **T-01** | Repo Scaffolding, Linting, Test Harness & CI | Scaffolding | `in-review` | `builder-t01` | `feat/t01-scaffolding` | None | Pending fresh reviewer sign-off |
 | **T-02** | Pre-Build Risk Experiment: Cross-OS Mount, FTS5 Trigram & Unsigned Binary Audit | Spike / Gate | `todo` | — | — | `T-01` | — |
 | **T-03** | Backend: Auth, Accounts, Scoped Tokens, TLS & Audit Log | Backend | `todo` | — | — | `T-01` | — |
 | **T-04** | Backend: Content-Addressed Blobs, Chunked Uploads, File CRUD & S3 Backend | Backend | `todo` | — | — | `T-03` | — |

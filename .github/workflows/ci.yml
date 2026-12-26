@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+jobs:
+  check-web-and-licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Lint & typecheck web
+        working-directory: web
+        run: |
+          npm run lint
+          npm run typecheck
+      - name: Build web
+        working-directory: web
+        run: npm run build
+      - name: Licence check
+        run: node scripts/check-licenses.mjs
+
+  go-lint-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build embedded web UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Run Go tests with race detector
+        run: go test -race ./cmd/... ./internal/... ./web
+      - name: Build static binary (CGO_ENABLED=0)
+        shell: bash
+        run: |
+          CGO_ENABLED=0 go build -o bin/onno ./cmd/onno
+          ./bin/onno --version
+      - name: Run golangci-lint
+        if: matrix.os == 'ubuntu-latest'
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.1
+          args: ./cmd/... ./internal/... ./web
