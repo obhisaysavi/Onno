@@ -100,8 +100,8 @@ paths:
   /invites:
     post:
       operationId: createInvite
-      summary: Create a single-use 7-day member invite link (admin only)
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Create a single-use 7-day member invite link (admin web session only)
+      security: [{ cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -145,8 +145,8 @@ paths:
   /connect-codes:
     post:
       operationId: createConnectCode
-      summary: Create a single-use 10-minute device connect code
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Create a single-use 10-minute device connect code (web session only)
+      security: [{ cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -190,8 +190,8 @@ paths:
           description: Token list
     post:
       operationId: createToken
-      summary: Create a scoped opaque bearer token (returned once)
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Create a scoped opaque bearer token (returned once; web session only)
+      security: [{ cookieAuth: [] }]
       requestBody:
         required: true
         content:
@@ -216,8 +216,8 @@ paths:
   /tokens/{id}:
     delete:
       operationId: revokeToken
-      summary: Immediately revoke a bearer token
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Immediately revoke a bearer token (web session only)
+      security: [{ cookieAuth: [] }]
       parameters:
         - name: id
           in: path
@@ -254,31 +254,31 @@ paths:
   /admin/settings:
     get:
       operationId: getAdminSettings
-      summary: Get hub settings (admin only)
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Get hub settings (admin web session only)
+      security: [{ cookieAuth: [] }]
       responses:
         "200":
           description: Hub settings
     patch:
       operationId: updateAdminSettings
-      summary: Update hub settings (admin only)
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Update hub settings (admin web session only)
+      security: [{ cookieAuth: [] }]
       responses:
         "200":
           description: Updated hub settings
   /admin/users:
     get:
       operationId: listUsers
-      summary: List all users and their folder grants (admin only)
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: List all users and their folder grants (admin web session only)
+      security: [{ cookieAuth: [] }]
       responses:
         "200":
           description: User list
   /admin/users/{id}/disable:
     post:
       operationId: disableUser
-      summary: Enable or disable a user account (admin only)
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Enable or disable a user account (admin web session only)
+      security: [{ cookieAuth: [] }]
       parameters:
         - name: id
           in: path
@@ -290,8 +290,8 @@ paths:
   /admin/users/{id}/reset-password:
     post:
       operationId: resetUserPassword
-      summary: Reset a user password and invalidate their sessions (admin only)
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Reset a user password and invalidate their sessions (admin web session only)
+      security: [{ cookieAuth: [] }]
       parameters:
         - name: id
           in: path
@@ -303,8 +303,8 @@ paths:
   /admin/users/{id}/grants:
     put:
       operationId: setUserGrants
-      summary: Replace a member's folder grants (admin only)
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Replace a member's folder grants (admin web session only)
+      security: [{ cookieAuth: [] }]
       parameters:
         - name: id
           in: path
@@ -316,8 +316,8 @@ paths:
   /audit:
     get:
       operationId: listAudit
-      summary: List append-only security and admin audit events (admin only)
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: List append-only security and admin audit events (admin web session only)
+      security: [{ cookieAuth: [] }]
       parameters:
         - name: cursor
           in: query

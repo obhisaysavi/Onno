@@ -116,13 +116,13 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("POST /api/v1/invites/accept", s.handleAcceptInvite)
 
 	// Connect codes
-	mux.HandleFunc("POST /api/v1/connect-codes", s.requireAuth(s.handleCreateConnectCode))
+	mux.HandleFunc("POST /api/v1/connect-codes", s.requireSession(s.handleCreateConnectCode))
 	mux.HandleFunc("POST /api/v1/connect-codes/exchange", s.handleExchangeConnectCode)
 
 	// Tokens & Device selective sync folders
 	mux.HandleFunc("GET /api/v1/tokens", s.requireAuth(s.handleListTokens))
-	mux.HandleFunc("POST /api/v1/tokens", s.requireAuth(s.handleCreateToken))
-	mux.HandleFunc("DELETE /api/v1/tokens/{id}", s.requireAuth(s.handleRevokeToken))
+	mux.HandleFunc("POST /api/v1/tokens", s.requireSession(s.handleCreateToken))
+	mux.HandleFunc("DELETE /api/v1/tokens/{id}", s.requireSession(s.handleRevokeToken))
 	mux.HandleFunc("GET /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleGetDeviceSyncFolders))
 	mux.HandleFunc("PUT /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleSetDeviceSyncFolders))
 

@@ -4,6 +4,9 @@ import (
 	"errors"
 	"path"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/onno-drive/onno/internal/store"
 )
@@ -11,12 +14,13 @@ import (
 // ErrInvalidPath is returned when a folder prefix or target path is malformed or contains traversal segments.
 var ErrInvalidPath = errors.New("invalid path")
 
-// NormalizePathPrefix validates and canonicalizes a folder path prefix (always leading "/", no trailing "/" except root).
+// NormalizePathPrefix validates UTF-8, applies Unicode NFC normalization, and canonicalizes a folder path prefix
+// (always leading "/", no trailing "/" except root).
 func NormalizePathPrefix(raw string) (string, error) {
-	if strings.ContainsRune(raw, '\x00') {
+	if !utf8.ValidString(raw) || strings.ContainsRune(raw, '\x00') {
 		return "", ErrInvalidPath
 	}
-	s := strings.TrimSpace(raw)
+	s := strings.TrimSpace(norm.NFC.String(raw))
 	if s == "" {
 		return "", ErrInvalidPath
 	}

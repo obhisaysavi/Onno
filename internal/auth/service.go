@@ -369,7 +369,7 @@ func (s *Service) ChangePassword(ctx context.Context, p *Principal, currentPassw
 // AdminResetPassword resets a target user's password and revokes all of their active web sessions.
 // If adminActor is nil, this represents a local host CLI recovery (`onno admin reset-password`).
 func (s *Service) AdminResetPassword(ctx context.Context, adminActor *Principal, targetUserID, newPassword, ip string) error {
-	if adminActor != nil && adminActor.User.Role != store.RoleAdmin {
+	if adminActor != nil && !adminActor.IsAdminSession() {
 		return ErrForbidden
 	}
 	if err := ValidatePassword(newPassword); err != nil {
@@ -395,7 +395,7 @@ func (s *Service) AdminResetPassword(ctx context.Context, adminActor *Principal,
 
 // CreateInvite creates a 7-day single-use member invite link token (admin only).
 func (s *Service) CreateInvite(ctx context.Context, adminActor *Principal, usernameHint string, grants []store.FolderGrant, ip string) (*store.Invite, string, error) {
-	if adminActor == nil || adminActor.User.Role != store.RoleAdmin {
+	if !adminActor.IsAdminSession() {
 		return nil, "", ErrForbidden
 	}
 	normGrants, err := ValidateGrants(grants)
@@ -464,6 +464,9 @@ func (s *Service) AcceptInvite(ctx context.Context, rawToken, username, password
 func (s *Service) CreateToken(ctx context.Context, actor *Principal, req CreateTokenRequest, ip string) (*store.Token, string, error) {
 	if actor == nil {
 		return nil, "", ErrUnauthorized
+	}
+	if !actor.IsSession {
+		return nil, "", ErrForbidden
 	}
 	if req.TokenType != store.TokenTypeDevice && req.TokenType != store.TokenTypeAgent && req.TokenType != store.TokenTypeAPI {
 		return nil, "", fmt.Errorf("%w: token_type must be device, agent, or api", ErrInvalidInput)
@@ -550,6 +553,9 @@ func (s *Service) RevokeToken(ctx context.Context, actor *Principal, tokenID, ip
 	if actor == nil {
 		return ErrUnauthorized
 	}
+	if !actor.IsSession {
+		return ErrForbidden
+	}
 	tok, err := s.store.GetTokenByID(ctx, tokenID)
 	if err != nil {
 		return err
@@ -568,6 +574,9 @@ func (s *Service) RevokeToken(ctx context.Context, actor *Principal, tokenID, ip
 func (s *Service) CreateConnectCode(ctx context.Context, actor *Principal, deviceName string, grants []store.FolderGrant, ip string) (*store.ConnectCode, string, error) {
 	if actor == nil {
 		return nil, "", ErrUnauthorized
+	}
+	if !actor.IsSession {
+		return nil, "", ErrForbidden
 	}
 	deviceName = strings.TrimSpace(deviceName)
 	if deviceName == "" {
@@ -750,7 +759,7 @@ func (s *Service) AuthorizePath(ctx context.Context, p *Principal, rawPath, requ
 
 // DisableUser enables or disables a user account (admin only). Disabling also revokes all active sessions.
 func (s *Service) DisableUser(ctx context.Context, adminActor *Principal, userID string, disabled bool, ip string) error {
-	if adminActor == nil || adminActor.User.Role != store.RoleAdmin {
+	if !adminActor.IsAdminSession() {
 		return ErrForbidden
 	}
 	if err := s.store.SetUserDisabled(ctx, userID, disabled); err != nil {
@@ -771,7 +780,7 @@ func (s *Service) DisableUser(ctx context.Context, adminActor *Principal, userID
 
 // SetUserGrants replaces a member's folder grants (admin only). Takes effect immediately for all their tokens.
 func (s *Service) SetUserGrants(ctx context.Context, adminActor *Principal, userID string, grants []store.FolderGrant, ip string) error {
-	if adminActor == nil || adminActor.User.Role != store.RoleAdmin {
+	if !adminActor.IsAdminSession() {
 		return ErrForbidden
 	}
 	normGrants, err := ValidateGrants(grants)
@@ -787,7 +796,7 @@ func (s *Service) SetUserGrants(ctx context.Context, adminActor *Principal, user
 
 // ListUsers returns all users with their folder grants (admin only).
 func (s *Service) ListUsers(ctx context.Context, adminActor *Principal) ([]store.UserWithGrants, error) {
-	if adminActor == nil || adminActor.User.Role != store.RoleAdmin {
+	if !adminActor.IsAdminSession() {
 		return nil, ErrForbidden
 	}
 	return s.store.ListUsers(ctx)
@@ -795,7 +804,7 @@ func (s *Service) ListUsers(ctx context.Context, adminActor *Principal) ([]store
 
 // GetSettings returns the hub settings (admin only).
 func (s *Service) GetSettings(ctx context.Context, adminActor *Principal) (store.HubSettings, error) {
-	if adminActor == nil || adminActor.User.Role != store.RoleAdmin {
+	if !adminActor.IsAdminSession() {
 		return store.HubSettings{}, ErrForbidden
 	}
 	meta, err := s.store.GetHubMeta(ctx)
@@ -807,7 +816,7 @@ func (s *Service) GetSettings(ctx context.Context, adminActor *Principal) (store
 
 // UpdateSettings validates and persists hub settings (admin only).
 func (s *Service) UpdateSettings(ctx context.Context, adminActor *Principal, settings store.HubSettings, ip string) (store.HubSettings, error) {
-	if adminActor == nil || adminActor.User.Role != store.RoleAdmin {
+	if !adminActor.IsAdminSession() {
 		return store.HubSettings{}, ErrForbidden
 	}
 	if settings.RetentionDays < 1 || settings.AgentReadsPerMin < 1 || settings.AgentWritesPerMin < 1 || settings.DeviceMaxConcurrentTransfers < 1 {
@@ -825,7 +834,7 @@ func (s *Service) UpdateSettings(ctx context.Context, adminActor *Principal, set
 
 // ListAudit returns paginated audit log entries (admin only).
 func (s *Service) ListAudit(ctx context.Context, adminActor *Principal, cursor int64, limit int) ([]store.AuditEntry, int64, error) {
-	if adminActor == nil || adminActor.User.Role != store.RoleAdmin {
+	if !adminActor.IsAdminSession() {
 		return nil, 0, ErrForbidden
 	}
 	return s.store.ListAudit(ctx, cursor, limit)

@@ -156,11 +156,22 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (s *Server) requireSession(next http.HandlerFunc) http.HandlerFunc {
+	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		p := principalFrom(r)
+		if p == nil || !p.IsSession {
+			writeError(w, http.StatusForbidden, "forbidden", "web session required", nil)
+			return
+		}
+		next(w, r)
+	})
+}
+
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		p := principalFrom(r)
-		if p == nil || p.User.Role != "admin" {
-			writeError(w, http.StatusForbidden, "forbidden", "admin role required", nil)
+		if !p.IsAdminSession() {
+			writeError(w, http.StatusForbidden, "forbidden", "admin web session required", nil)
 			return
 		}
 		next(w, r)
