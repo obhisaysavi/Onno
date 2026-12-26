@@ -69,7 +69,6 @@ func newTestEnv(t *testing.T) *testEnv {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	t.Cleanup(func() { _ = st.Close() })
 
 	authSvc := auth.NewService(st, auth.Options{
 		MaxConcurrentHashes: 2,
@@ -77,10 +76,12 @@ func newTestEnv(t *testing.T) *testEnv {
 	})
 	setupCode, needed, err := authSvc.InitSetupCode(ctx)
 	if err != nil || !needed {
+		_ = st.Close()
 		t.Fatalf("init setup code: needed=%v err=%v", needed, err)
 	}
 	adminUser, _, err := authSvc.SetupAdmin(ctx, setupCode, "admin", "correct-horse-battery-staple", "127.0.0.1")
 	if err != nil {
+		_ = st.Close()
 		t.Fatalf("setup admin: %v", err)
 	}
 
@@ -92,12 +93,16 @@ func newTestEnv(t *testing.T) *testEnv {
 		Clock:             clk.Now,
 	})
 	if err != nil {
+		_ = st.Close()
 		t.Fatalf("new server: %v", err)
 	}
-	t.Cleanup(func() { srv.Drive().Close() })
 
 	httpSrv := httptest.NewServer(srv.Handler())
-	t.Cleanup(httpSrv.Close)
+	t.Cleanup(func() {
+		httpSrv.Close()
+		srv.Drive().Close()
+		_ = st.Close()
+	})
 
 	adminPrincipal := &auth.Principal{User: *adminUser, IsSession: true}
 	_, rawToken, err := authSvc.CreateToken(ctx, adminPrincipal, auth.CreateTokenRequest{
