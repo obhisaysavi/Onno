@@ -821,7 +821,8 @@ func (e *Engine) applyRemoteChangeLocked(ctx context.Context, ch store.ChangeEve
 
 	// Handle remote rename: if we tracked this entry_id at a different path, move/clean old path.
 	if prev, _ := e.state.GetEntryByID(ctx, meta.EntryID); prev != nil && prev.PathNFC != meta.PathNFC {
-		oldLocal := e.localPath(prev.PathNFC)
+		oldPath := prev.PathNFC
+		oldLocal := e.localPath(oldPath)
 		newLocal := e.localPath(meta.PathNFC)
 		if !prev.IsDir {
 			// If local file at old path was NOT modified, remove old path before downloading/renaming.
@@ -831,16 +832,16 @@ func (e *Engine) applyRemoteChangeLocked(ctx context.Context, ch store.ChangeEve
 				// Rename vs. Edit: move locally edited file to the new path so local scan uploads edit there!
 				_ = os.MkdirAll(filepath.Dir(newLocal), 0o750)
 				_ = os.Rename(oldLocal, newLocal)
+				_ = e.state.DeleteEntry(ctx, oldPath)
 				prev.PathNFC = meta.PathNFC
 				prev.PathCI = strings.ToLower(meta.PathNFC)
-				_ = e.state.DeleteEntry(ctx, prev.PathNFC)
 				_ = e.state.UpsertEntry(ctx, *prev)
 				return nil
 			}
 		} else {
 			_ = os.Remove(oldLocal)
 		}
-		_ = e.state.DeleteEntry(ctx, prev.PathNFC)
+		_ = e.state.DeleteEntry(ctx, oldPath)
 	}
 
 	return e.materializeRemoteEntryLocked(ctx, *meta, allowFolders)

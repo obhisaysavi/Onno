@@ -57,9 +57,9 @@ func TestCLIConnectSyncFoldersStatusIgnored(t *testing.T) {
 	syncDir := filepath.Join(clientDir, "Onno")
 	cfgPath := filepath.Join(clientDir, "client.json")
 
-	// 1. onno connect
+	// 1. onno connect using documented positional-URL-first order: `onno connect <url> --code <code> ...`
 	var out, errBuf bytes.Buffer
-	code := run([]string{"connect", "--code", rawCode, "--sync-dir", syncDir, "--config", cfgPath, hs.URL}, &out, &errBuf)
+	code := run([]string{"connect", hs.URL, "--code", rawCode, "--sync-dir", syncDir, "--config", cfgPath}, &out, &errBuf)
 	if code != 0 {
 		t.Fatalf("onno connect failed (%d): stdout=%s stderr=%s", code, out.String(), errBuf.String())
 	}

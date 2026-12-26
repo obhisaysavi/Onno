@@ -25,7 +25,13 @@ func runConnect(args []string, stdout, stderr io.Writer) int {
 	pin := fs.String("pin", "", "hub TLS public-key SHA-256 fingerprint pin")
 	syncDir := fs.String("sync-dir", syncengine.DefaultSyncDir(), "local folder to sync")
 	configPath := fs.String("config", syncengine.DefaultConfigPath(), "path to client config file")
-	if err := fs.Parse(args); err != nil {
+	reordered := reorderFlagsFirst(args, map[string]bool{
+		"code":     true,
+		"pin":      true,
+		"sync-dir": true,
+		"config":   true,
+	})
+	if err := fs.Parse(reordered); err != nil {
 		return 2
 	}
 	if fs.NArg() < 1 || strings.TrimSpace(*code) == "" {
@@ -301,4 +307,29 @@ func openEngineFromConfig(configPath, syncDirOverride string, logOut io.Writer) 
 		MaxConcurrentTransfers: cfg.MaxConcurrentTransfers,
 		Logger:                 logger,
 	})
+}
+
+// reorderFlagsFirst moves flags ahead of positional arguments so documented forms like
+// `onno connect <url> --code <code>` parse cleanly with Go's stdlib flag.FlagSet.
+func reorderFlagsFirst(args []string, valueFlags map[string]bool) []string {
+	flags := make([]string, 0, len(args))
+	pos := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			flags = append(flags, a)
+			name := strings.TrimLeft(a, "-")
+			if !strings.Contains(name, "=") && valueFlags[name] && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		pos = append(pos, a)
+	}
+	return append(flags, pos...)
 }
