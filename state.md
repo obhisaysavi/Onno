@@ -3,11 +3,15 @@
 > **First file every new agent must read.** Update this file whenever you claim a ticket, record a decision, hit a blocker, or finish verification. Follow all rules in [AGENTS.md](AGENTS.md).
 
 ## Current Status
-- **Phase**: `T-01` verified and signed off by independent reviewer (`PASS`). Ready for parallel `T-02` (Mount/FTS5 risk gate) and `T-03` (Backend Auth/Tokens/TLS).
-- **Next Action**: Obtain user approval for one-way doors (optional merge of `feat/t01-scaffolding` -> `main` and adding `T-02`/`T-03` Go dependencies), then run `T-02` and `T-03` in parallel git worktrees.
-- **Active Blockers**: Awaiting user approval on `T-02`/`T-03` Go dependencies (per `AGENTS.md`).
+- **Phase**: `T-01`, `T-02`, and `T-03` verified and signed off by independent reviewers (`PASS`). Ready to merge `T-02` & `T-03` (with user approval) and start `T-04`.
+- **Next Action**: Confirm merge of `feat/t02-mount-experiment` and `feat/t03-auth-tls` into `main` (and optional push to `origin`), then claim `T-04` (Blobs, Chunked Uploads, File CRUD & S3 Backend).
+- **Active Blockers**: Awaiting user approval to merge `feat/t02-mount-experiment` and `feat/t03-auth-tls` into `main`.
 - **Unverified Platforms/Targets**:
   - Local Windows `go test -race` (`UNVERIFIED` locally: no `gcc` on host; enabled in `.github/workflows/ci.yml` matrix).
+  - Linux FUSE3 live kernel mount (`UNVERIFIED` in `T-02`: WSL2 `/dev/fuse` + `fusermount3 3.10.5` probed available; live mount deferred to `T-08`).
+  - macOS loopback NFSv3 live mount & macOS Gatekeeper live prompt (`UNVERIFIED`: no macOS runner on host).
+  - Windows WinFsp `amd64` live mount (`UNVERIFIED`: `CGO_ENABLED=0` DLL loader compiles; WinFsp runtime DLL not installed on host).
+  - Windows WinFsp `arm64` live mount (`UNVERIFIED`: no Windows `arm64` runner on host).
 
 ## Approved Decisions
 | Date | Decision | Reference |
@@ -16,15 +20,16 @@
 | 2026-12-26 | UI Design Direction selected: **Direction 1 — Toast & Ink** (warm editorial tactile paper, crust-tab sheets, dashed MCP agent stamps, hand-drawn cat-in-toast logo). | `spec/06-ui-design.md`, `design-inspirations/01-toast-and-ink.html` |
 | 2026-12-26 | Pre-build mount + FTS5 trigram experiment (`T-02`) runs immediately after scaffolding (`T-01`) and gates `T-08`. | `spec/implementation-plan.md` |
 | 2026-12-26 | User approved git init, local Go + `golangci-lint` install, and `T-01` MIT/ISC/Apache-2.0 npm scaffolding deps. | Chat approval |
+| 2026-12-26 | User approved merging `T-01` to `main`, remote `origin` (`https://github.com/avirooppal/Onno.git`), and BSD-3-Clause Go deps (`modernc.org/sqlite`, `golang.org/x/crypto`, `golang.org/x/text`, `github.com/google/uuid`). | Chat approval |
 
 ## Ticket Ledger
 Status values: `todo` | `in-progress` | `in-review` | `done` | `blocked`
 
 | Ticket | Title | Type | Status | Owner | Branch | Blockers | Proof of Completion |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **T-01** | Repo Scaffolding, Linting, Test Harness & CI | Scaffolding | `done` | `builder-t01` | `feat/t01-scaffolding` | None | Commit `9d072d5`: `CGO_ENABLED=0 go build` (`onno 0.1.0-dev`), `golangci-lint` 0 issues, `go test` PASS (local `-race` UNVERIFIED: no gcc), `web` lint/tsc/build PASS, `check-licenses` 7/7 adversarial tests PASS. Independent reviewer verdict: **PASS**. |
-| **T-02** | Pre-Build Risk Experiment: Cross-OS Mount, FTS5 Trigram & Unsigned Binary Audit | Spike / Gate | `todo` | — | — | `T-01` | — |
-| **T-03** | Backend: Auth, Accounts, Scoped Tokens, TLS & Audit Log | Backend | `todo` | — | — | `T-01` | — |
+| **T-01** | Repo Scaffolding, Linting, Test Harness & CI | Scaffolding | `done` | `builder-t01` | `feat/t01-scaffolding` (merged `af63f6c`) | None | Commit `9d072d5`: `CGO_ENABLED=0 go build`, `golangci-lint` 0 issues, `go test` PASS, `web` lint/tsc/build PASS, `check-licenses` 7/7 PASS. Reviewer: **PASS**. |
+| **T-02** | Pre-Build Risk Experiment: Cross-OS Mount, FTS5 Trigram & Unsigned Binary Audit | Spike / Gate | `done` | `builder-t02` | `feat/t02-mount-experiment` | `T-01` | Commit `e81be99`: 50.02 MiB FTS5 trigram ratio `2.859x <= 4.0x` (6/6 UTF-8/code/substring queries PASS), 100-op offline/writeback/`ENOSPC` mount harness PASS, 6/6 `CGO_ENABLED=0` cross-builds PASS, `golangci-lint` 0 issues, 23 Go deps BSD/MIT/Apache-2.0, `UNVERIFIED` targets recorded. Reviewer: **PASS**. |
+| **T-03** | Backend: Auth, Accounts, Scoped Tokens, TLS & Audit Log | Backend | `done` | `builder-t03` | `feat/t03-auth-tls` | `T-01` | Commit `03a7109`: `golangci-lint` 0 issues, `go test -v -count=1` 22/22 PASS (incl. 9 adversarial security tests), `CGO_ENABLED=0 go build` PASS, `check-licenses` 26 Go + 229 npm PASS. Reviewer: **PASS**. |
 | **T-04** | Backend: Content-Addressed Blobs, Chunked Uploads, File CRUD & S3 Backend | Backend | `todo` | — | — | `T-03` | — |
 | **T-05** | Backend: History, Trash, Conflicts, 3-Way Auto-Merge, Search & Events | Backend | `todo` | — | — | `T-04` | — |
 | **T-06** | Backend: MCP Server (Streamable HTTP & Stdio Bridge) | Backend | `todo` | — | — | `T-05` | — |
@@ -37,4 +42,6 @@ Status values: `todo` | `in-progress` | `in-review` | `done` | `blocked`
 | **T-13** | End-to-End Acceptance, Scale Envelope & Security Hardening Sign-Off | Verification | `todo` | — | — | `T-12` | — |
 
 ## Review & Verification Log
-- **2026-12-26 — T-01 (`feat/t01-scaffolding`, commit `9d072d5`)**: Independent reviewer (`0bf96531-39ee-4926-a705-01551b2b0d14`) initially **FAILED** on 3 bugs: (1) `GPLv3`/`LGPL-2.1` regex bypass in `scripts/check-licenses.mjs`, (2) missing Go module licence inspection, (3) missing `$(go env GOEXE)` on Windows CI build. All 3 fixed + turned into permanent regression tests (`scripts/check-licenses.test.mjs`, 7/7 pass). Re-verification verdict: **PASS**. Local Windows `go test -race` marked `UNVERIFIED` (no `gcc` on host).
+- **2026-12-26 — T-01 (`feat/t01-scaffolding`, commit `9d072d5`, merged `af63f6c`)**: Independent reviewer (`0bf96531-39ee-4926-a705-01551b2b0d14`) caught 3 bugs (`GPLv3`/`LGPL-2.1` regex bypass, missing Go module licence scan, missing `$(go env GOEXE)` in CI). Fixed + added regression tests (`scripts/check-licenses.test.mjs`, 7/7 pass). Re-verification verdict: **PASS**.
+- **2026-12-26 — T-02 (`feat/t02-mount-experiment`, commit `e81be99`)**: Independent reviewer (`70963e83-3a96-4ee2-9367-272ef154d848`) verified 50.02 MiB FTS5 trigram ratio `2.859x` (`<= 4.0x`), 6/6 queries, 100-op offline/writeback/`ENOSPC` mount harness, 6/6 `CGO_ENABLED=0` cross-builds, 0 lint issues, isolated `experiments/mount-gate/go.mod`, honest `UNVERIFIED` list. Verdict: **PASS**.
+- **2026-12-26 — T-03 (`feat/t03-auth-tls`, commit `03a7109`)**: Independent reviewer (`8386a2b7-684f-42a7-8746-c4c31a82ef1f`) initially **FAILED** on 2 security bugs caught by new adversarial tests: (1) scoped bearer tokens could call admin endpoints and mint root tokens (`Role == "admin"` instead of `IsAdminSession()`/`IsSession`), (2) `NormalizePathPrefix` lacked UTF-8 validation + Unicode NFC normalization. Fixed both in `03a7109` with both adversarial test suites kept unmodified (22/22 tests pass, 0 lint issues). Re-verification verdict: **PASS**.
