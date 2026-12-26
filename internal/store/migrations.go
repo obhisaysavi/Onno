@@ -114,4 +114,103 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at DESC, id DESC);
 `,
 	},
+	{
+		version: 2,
+		name:    "blobs_files_uploads_changes",
+		sql: `
+CREATE TABLE IF NOT EXISTS entries (
+	id TEXT PRIMARY KEY,
+	parent_id TEXT REFERENCES entries(id) ON DELETE SET NULL,
+	path_nfc TEXT NOT NULL,
+	path_ci TEXT NOT NULL,
+	is_dir INTEGER NOT NULL DEFAULT 0 CHECK (is_dir IN (0, 1)),
+	current_revision_id TEXT,
+	deleted_at TEXT,
+	executable INTEGER NOT NULL DEFAULT 0 CHECK (executable IN (0, 1)),
+	is_conflict INTEGER NOT NULL DEFAULT 0 CHECK (is_conflict IN (0, 1)),
+	conflict_resolved_at TEXT,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_entries_live_path_ci ON entries(path_ci) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_entries_parent_id ON entries(parent_id) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS revisions (
+	id TEXT PRIMARY KEY,
+	entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+	rev_num INTEGER NOT NULL,
+	parent_rev_id TEXT,
+	merge_parent_rev_id TEXT,
+	size_bytes INTEGER NOT NULL DEFAULT 0,
+	sha256 TEXT NOT NULL,
+	mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+	author_type TEXT NOT NULL,
+	author_name TEXT NOT NULL,
+	device_name TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	UNIQUE(entry_id, rev_num)
+);
+CREATE INDEX IF NOT EXISTS idx_revisions_entry_id ON revisions(entry_id, rev_num DESC);
+
+CREATE TABLE IF NOT EXISTS chunks (
+	chunk_hash TEXT PRIMARY KEY,
+	size_bytes INTEGER NOT NULL,
+	created_at TEXT NOT NULL,
+	gc_marked_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS revision_chunks (
+	revision_id TEXT NOT NULL REFERENCES revisions(id) ON DELETE CASCADE,
+	chunk_index INTEGER NOT NULL,
+	chunk_hash TEXT NOT NULL REFERENCES chunks(chunk_hash),
+	chunk_size INTEGER NOT NULL,
+	PRIMARY KEY (revision_id, chunk_index)
+);
+CREATE INDEX IF NOT EXISTS idx_revision_chunks_hash ON revision_chunks(chunk_hash);
+
+CREATE TABLE IF NOT EXISTS upload_sessions (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	token_id TEXT NOT NULL DEFAULT '',
+	entry_id TEXT NOT NULL DEFAULT '',
+	target_path TEXT NOT NULL,
+	total_size INTEGER NOT NULL,
+	client_mode TEXT NOT NULL CHECK (client_mode IN ('api', 'sync', 'mount')),
+	expected_revision INTEGER,
+	create_only INTEGER NOT NULL DEFAULT 0 CHECK (create_only IN (0, 1)),
+	force_conflict_copy INTEGER NOT NULL DEFAULT 0 CHECK (force_conflict_copy IN (0, 1)),
+	executable INTEGER,
+	idempotency_key TEXT NOT NULL DEFAULT '',
+	chunk_hashes_json TEXT NOT NULL DEFAULT '[]',
+	uploaded_chunks_json TEXT NOT NULL DEFAULT '{}',
+	expires_at TEXT NOT NULL,
+	committed_rev_id TEXT NOT NULL DEFAULT '',
+	committed_entry_id TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_upload_sessions_expires_at ON upload_sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_upload_sessions_idempotency ON upload_sessions(user_id, idempotency_key) WHERE idempotency_key != '';
+
+CREATE TABLE IF NOT EXISTS changes (
+	change_id INTEGER PRIMARY KEY AUTOINCREMENT,
+	entry_id TEXT NOT NULL,
+	event_type TEXT NOT NULL,
+	path_nfc TEXT NOT NULL,
+	rev_num INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_changes_created_at ON changes(created_at);
+`,
+	},
+}
+
+// LatestSchemaVersion returns the highest built-in schema migration version.
+func LatestSchemaVersion() int {
+	maxVer := 0
+	for _, m := range schemaMigrations {
+		if m.version > maxVer {
+			maxVer = m.version
+		}
+	}
+	return maxVer
 }

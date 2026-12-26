@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/onno-drive/onno/internal/auth"
+	"github.com/onno-drive/onno/internal/blobs"
+	"github.com/onno-drive/onno/internal/drive"
 	"github.com/onno-drive/onno/internal/store"
 	"github.com/onno-drive/onno/web"
 )
@@ -29,6 +31,8 @@ type ServerConfig struct {
 	AllowInsecureHTTP bool
 	Logger            *slog.Logger
 	Clock             func() time.Time
+	BlobStore         blobs.BlobStore
+	Drive             *drive.Service
 }
 
 // Server serves the /api/v1 REST API and the embedded React Web UI.
@@ -36,6 +40,8 @@ type Server struct {
 	cfg            ServerConfig
 	store          *store.Store
 	auth           *auth.Service
+	blobs          blobs.BlobStore
+	drive          *drive.Service
 	limiter        *TokenRateLimiter
 	trustedProxies []netip.Prefix
 	behindProxy    bool
@@ -78,10 +84,35 @@ func NewServer(st *store.Store, authSvc *auth.Service, cfg ServerConfig) (*Serve
 		settings = meta.Settings
 	}
 
+	bs := cfg.BlobStore
+	if bs == nil {
+		dataDir := cfg.DataDir
+		if dataDir == "" {
+			dataDir = "."
+		}
+		var err error
+		bs, err = blobs.NewLocalStore(dataDir, blobs.LocalOptions{
+			ReservePolicy: blobs.ReservePolicy{
+				Percent:  settings.DiskReservePercent,
+				MinBytes: settings.DiskReserveMinBytes,
+				MaxBytes: settings.DiskReserveMaxBytes,
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	drv := cfg.Drive
+	if drv == nil {
+		drv = drive.NewService(st, bs, authSvc, drive.Options{Clock: cfg.Clock})
+	}
+
 	s := &Server{
 		cfg:            cfg,
 		store:          st,
 		auth:           authSvc,
+		blobs:          bs,
+		drive:          drv,
 		limiter:        NewTokenRateLimiter(settings.AgentReadsPerMin, settings.AgentWritesPerMin, cfg.Clock),
 		trustedProxies: trusted,
 		behindProxy:    cfg.BehindProxy,
@@ -125,6 +156,18 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/tokens/{id}", s.requireSession(s.handleRevokeToken))
 	mux.HandleFunc("GET /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleGetDeviceSyncFolders))
 	mux.HandleFunc("PUT /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleSetDeviceSyncFolders))
+
+	// Files, Folders & Chunked Uploads
+	mux.HandleFunc("GET /api/v1/entries", s.requireAuth(s.handleListEntries))
+	mux.HandleFunc("GET /api/v1/files/meta", s.requireAuth(s.handleGetFileMeta))
+	mux.HandleFunc("PATCH /api/v1/files/meta", s.requireAuth(s.handlePatchFileMeta))
+	mux.HandleFunc("GET /api/v1/files/content", s.requireAuth(s.handleGetFileContent))
+	mux.HandleFunc("POST /api/v1/folders", s.requireAuth(s.handleCreateFolder))
+	mux.HandleFunc("POST /api/v1/files/move", s.requireAuth(s.handleMoveFile))
+	mux.HandleFunc("DELETE /api/v1/files", s.requireAuth(s.handleDeleteFile))
+	mux.HandleFunc("POST /api/v1/uploads", s.requireAuth(s.handleInitUpload))
+	mux.HandleFunc("PUT /api/v1/uploads/{id}/chunks/{index}", s.requireAuth(s.handlePutUploadChunk))
+	mux.HandleFunc("POST /api/v1/uploads/{id}/commit", s.requireAuth(s.handleCommitUpload))
 
 	// Admin endpoints
 	mux.HandleFunc("GET /api/v1/admin/settings", s.requireAdmin(s.handleGetSettings))

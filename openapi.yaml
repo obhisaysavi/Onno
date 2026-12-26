@@ -328,6 +328,295 @@ paths:
       responses:
         "200":
           description: Paginated audit entries
+  /entries:
+    get:
+      operationId: listEntries
+      summary: List direct children of a folder (paginated, permission-filtered)
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: path
+          in: query
+          schema: { type: string, default: "/" }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, maximum: 100 }
+      responses:
+        "200":
+          description: Paginated directory listing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListEntriesResponse"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /files/meta:
+    get:
+      operationId: getFileMeta
+      summary: Fetch metadata for a file or folder by path or entry_id
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: path
+          in: query
+          schema: { type: string }
+        - name: entry_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Entry metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryMeta"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: patchFileMeta
+      summary: Update mutable metadata (such as executable bit) on a live file
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entry_id: { type: string }
+                path: { type: string }
+                expected_revision: { type: integer }
+                executable: { type: boolean }
+      responses:
+        "200":
+          description: Updated entry metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryMeta"
+        "409":
+          $ref: "#/components/responses/Error"
+  /files/content:
+    get:
+      operationId: getFileContent
+      summary: Stream file content with HTTP Range support, nosniff, and safe Content-Disposition headers
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: path
+          in: query
+          schema: { type: string }
+        - name: entry_id
+          in: query
+          schema: { type: string }
+        - name: revision
+          in: query
+          schema: { type: integer }
+        - name: download
+          in: query
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Full file byte stream
+        "206":
+          description: Partial file byte stream (Range request)
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /folders:
+    post:
+      operationId: createFolder
+      summary: Create a folder (recursively creating missing parent folders)
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string }
+      responses:
+        "200":
+          description: Folder already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryMeta"
+        "201":
+          description: Folder created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryMeta"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /files/move:
+    post:
+      operationId: moveFile
+      summary: Move or rename a file or folder (requires write on both source and destination; rejects force_conflict_copy)
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dest_path]
+              properties:
+                entry_id: { type: string }
+                source_path: { type: string }
+                dest_path: { type: string }
+                expected_revision: { type: integer }
+                force_conflict_copy: { type: boolean }
+      responses:
+        "200":
+          description: Entry moved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryMeta"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /files:
+    delete:
+      operationId: deleteFile
+      summary: Soft-delete a file or folder to trash (rejects force_conflict_copy)
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: path
+          in: query
+          schema: { type: string }
+        - name: entry_id
+          in: query
+          schema: { type: string }
+        - name: expected_revision
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Entry soft-deleted to trash
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /uploads:
+    post:
+      operationId: initUpload
+      summary: Initialize a resumable 24-hour chunked upload session with access-controlled deduplication
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, total_size]
+              properties:
+                entry_id: { type: string }
+                path: { type: string }
+                total_size: { type: integer, minimum: 0 }
+                executable: { type: boolean }
+                expected_revision: { type: integer }
+                create_only: { type: boolean }
+                force_conflict_copy: { type: boolean }
+                client_mode: { type: string, enum: [api, sync, mount], default: api }
+                chunk_hashes:
+                  type: array
+                  items: { type: string }
+                idempotency_key: { type: string }
+      responses:
+        "201":
+          description: Upload session initialized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InitUploadResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "507":
+          $ref: "#/components/responses/Error"
+  /uploads/{id}/chunks/{index}:
+    put:
+      operationId: putUploadChunk
+      summary: Upload a single <= 4 MiB chunk with X-Chunk-SHA256 verification
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: index
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0 }
+        - name: X-Chunk-SHA256
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Chunk verified and stored
+        "400":
+          $ref: "#/components/responses/Error"
+        "507":
+          $ref: "#/components/responses/Error"
+  /uploads/{id}/commit:
+    post:
+      operationId: commitUpload
+      summary: Idempotently commit a completed chunked upload session
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                idempotency_key: { type: string }
+      responses:
+        "200":
+          description: Upload committed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryMeta"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     bearerAuth:
@@ -403,3 +692,41 @@ components:
             details:
               type: object
               additionalProperties: true
+    EntryMeta:
+      type: object
+      required: [entry_id, path_nfc, name, is_dir, revision, size, executable, is_conflict, created_at, updated_at]
+      properties:
+        entry_id: { type: string }
+        path_nfc: { type: string }
+        name: { type: string }
+        is_dir: { type: boolean }
+        revision: { type: integer }
+        size: { type: integer }
+        sha256: { type: string }
+        mime_type: { type: string }
+        executable: { type: boolean }
+        is_conflict: { type: boolean }
+        author_type: { type: string }
+        author_name: { type: string }
+        device_name: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ListEntriesResponse:
+      type: object
+      required: [path, entries]
+      properties:
+        path: { type: string }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/EntryMeta" }
+        next_cursor: { type: string }
+    InitUploadResponse:
+      type: object
+      required: [upload_id, chunk_size, missing_chunks, expires_at]
+      properties:
+        upload_id: { type: string }
+        chunk_size: { type: integer }
+        missing_chunks:
+          type: array
+          items: { type: integer }
+        expires_at: { type: string, format: date-time }
