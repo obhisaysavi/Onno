@@ -1,0 +1,475 @@
+/* Typed /api/v1 client with CSRF header, 4 MiB chunked resumable upload, and SSE live status */
+
+export const CHUNK_SIZE = 4 * 1024 * 1024; // 4 MiB
+
+export interface HealthResponse {
+  status: string;
+  version: string;
+  instance_id: string;
+  setup_required: boolean;
+  tls_mode: string;
+  insecure_http_warning: boolean;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  role: 'admin' | 'member';
+  created_at: string;
+}
+
+export interface AuthResponse {
+  user: User;
+  csrf_token: string;
+}
+
+export interface EntryMeta {
+  entry_id: string;
+  path_nfc: string;
+  name: string;
+  is_dir: boolean;
+  revision: number;
+  size: number;
+  sha256?: string;
+  mime_type?: string;
+  executable: boolean;
+  is_conflict: boolean;
+  author_type?: 'person' | 'agent' | string;
+  author_name?: string;
+  device_name?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ListEntriesResponse {
+  path: string;
+  entries: EntryMeta[];
+  next_cursor?: string;
+}
+
+export interface SearchResultItem extends EntryMeta {
+  snippet?: string;
+}
+
+export interface SearchResponse {
+  query: string;
+  results: SearchResultItem[];
+  next_cursor?: string;
+}
+
+export interface ConflictListResponse {
+  entries: EntryMeta[];
+  next_cursor?: string;
+}
+
+export interface InitUploadResponse {
+  upload_id: string;
+  chunk_size: number;
+  missing_chunks: number[];
+  expires_at: string;
+}
+
+export interface ChangeEvent {
+  change_id: number;
+  entry_id: string;
+  path_nfc: string;
+  event_type: string;
+  revision?: number;
+}
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  details?: Record<string, unknown>;
+
+  constructor(status: number, code: string, message: string, details?: Record<string, unknown>) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const CSRF_KEY = 'onno-csrf';
+const USER_KEY = 'onno-user';
+
+let csrfTokenMemory: string | null = null;
+
+export function getCsrfToken(): string | null {
+  if (csrfTokenMemory) return csrfTokenMemory;
+  try {
+    csrfTokenMemory = sessionStorage.getItem(CSRF_KEY);
+  } catch {
+    // ignore
+  }
+  return csrfTokenMemory;
+}
+
+export function setSessionState(user: User | null, csrfToken?: string | null): void {
+  if (csrfToken !== undefined) {
+    csrfTokenMemory = csrfToken;
+    try {
+      if (csrfToken) sessionStorage.setItem(CSRF_KEY, csrfToken);
+      else sessionStorage.removeItem(CSRF_KEY);
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    if (user) sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+    else sessionStorage.removeItem(USER_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function getStoredUser(): User | null {
+  try {
+    const raw = sessionStorage.getItem(USER_KEY);
+    if (raw) return JSON.parse(raw) as User;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+async function requestJSON<T>(
+  url: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+  } = {},
+): Promise<T> {
+  const method = (options.method ?? 'GET').toUpperCase();
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(options.headers ?? {}),
+  };
+
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (method !== 'GET' && method !== 'HEAD') {
+    const csrf = getCsrfToken();
+    if (csrf) {
+      headers['X-Onno-CSRF'] = csrf;
+    }
+  }
+
+  const res = await fetch(url, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    signal: options.signal,
+  });
+
+  if (!res.ok) {
+    let code = 'http_error';
+    let message = `Request failed (${res.status})`;
+    let details: Record<string, unknown> | undefined;
+    try {
+      const parsed = (await res.json()) as {
+        error?: { code?: string; message?: string; details?: Record<string, unknown> };
+      };
+      if (parsed?.error) {
+        code = parsed.error.code ?? code;
+        message = parsed.error.message ?? message;
+        details = parsed.error.details;
+      }
+    } catch {
+      // non-JSON error body
+    }
+    throw new ApiError(res.status, code, message, details);
+  }
+
+  return (await res.json()) as T;
+}
+
+export const api = {
+  getHealth: () => requestJSON<HealthResponse>('/api/v1/health'),
+
+  setupAdmin: async (payload: { setup_code: string; username: string; password: string }) => {
+    const res = await requestJSON<AuthResponse>('/api/v1/setup', {
+      method: 'POST',
+      body: payload,
+    });
+    setSessionState(res.user, res.csrf_token);
+    return res;
+  },
+
+  login: async (payload: { username: string; password: string }) => {
+    const res = await requestJSON<AuthResponse>('/api/v1/auth/login', {
+      method: 'POST',
+      body: payload,
+    });
+    setSessionState(res.user, res.csrf_token);
+    return res;
+  },
+
+  acceptInvite: async (payload: { token: string; username: string; password: string }) => {
+    const res = await requestJSON<AuthResponse>('/api/v1/invites/accept', {
+      method: 'POST',
+      body: payload,
+    });
+    setSessionState(res.user, res.csrf_token);
+    return res;
+  },
+
+  logout: async () => {
+    try {
+      await requestJSON<{ ok: boolean }>('/api/v1/auth/logout', { method: 'POST' });
+    } finally {
+      setSessionState(null, null);
+    }
+  },
+
+  listEntries: (path: string, cursor?: string, limit = 100) => {
+    const qs = new URLSearchParams({ path: path || '/', limit: String(limit) });
+    if (cursor) qs.set('cursor', cursor);
+    return requestJSON<ListEntriesResponse>(`/api/v1/entries?${qs.toString()}`);
+  },
+
+  createFolder: (path: string) =>
+    requestJSON<EntryMeta>('/api/v1/folders', {
+      method: 'POST',
+      body: { path },
+    }),
+
+  deleteEntry: (payload: { path: string; entry_id?: string; expected_revision?: number }) =>
+    requestJSON<{ deleted: boolean; entry: EntryMeta }>('/api/v1/files', {
+      method: 'DELETE',
+      body: payload,
+    }),
+
+  searchFiles: (q: string, path?: string, cursor?: string, limit = 50) => {
+    const qs = new URLSearchParams({ q, limit: String(limit) });
+    if (path && path !== '/') qs.set('path', path);
+    if (cursor) qs.set('cursor', cursor);
+    return requestJSON<SearchResponse>(`/api/v1/search?${qs.toString()}`);
+  },
+
+  listConflicts: (path?: string, limit = 50) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (path && path !== '/') qs.set('path', path);
+    return requestJSON<ConflictListResponse>(`/api/v1/conflicts?${qs.toString()}`);
+  },
+
+  listTrashCount: async (): Promise<number> => {
+    const res = await requestJSON<{ entries?: unknown[] }>('/api/v1/trash?limit=100');
+    return res.entries?.length ?? 0;
+  },
+};
+
+/* SHA-256 helper using Web Crypto API */
+export async function sha256Hex(buf: ArrayBuffer): Promise<string> {
+  const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+  const bytes = new Uint8Array(hashBuf);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+export interface ChunkedUploadProgress {
+  completedChunks: number;
+  totalChunks: number;
+  bytesSent: number;
+  totalBytes: number;
+  percent: number;
+}
+
+export interface ChunkedUploadController {
+  isPaused: () => boolean;
+  isCancelled: () => boolean;
+  waitWhilePaused: () => Promise<void>;
+  signal: AbortSignal;
+}
+
+export async function uploadFileChunked(opts: {
+  path: string;
+  file: Blob;
+  createOnly?: boolean;
+  expectedRevision?: number;
+  controller: ChunkedUploadController;
+  onProgress?: (p: ChunkedUploadProgress) => void;
+}): Promise<EntryMeta> {
+  const { path, file, createOnly, expectedRevision, controller, onProgress } = opts;
+  const totalSize = file.size;
+  const chunkCount = totalSize === 0 ? 0 : Math.ceil(totalSize / CHUNK_SIZE);
+
+  // Compute per-chunk SHA-256 hashes
+  const chunkHashes: string[] = [];
+  for (let i = 0; i < chunkCount; i++) {
+    if (controller.isCancelled()) throw new DOMException('Upload cancelled', 'AbortError');
+    const slice = file.slice(i * CHUNK_SIZE, Math.min(totalSize, (i + 1) * CHUNK_SIZE));
+    const buf = await slice.arrayBuffer();
+    chunkHashes.push(await sha256Hex(buf));
+  }
+
+  const idempotencyKey =
+    typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  const initBody: Record<string, unknown> = {
+    path,
+    total_size: totalSize,
+    client_mode: 'api',
+    chunk_hashes: chunkHashes,
+    idempotency_key: idempotencyKey,
+  };
+  if (createOnly) {
+    initBody.create_only = true;
+  } else if (expectedRevision !== undefined) {
+    initBody.expected_revision = expectedRevision;
+  }
+
+  const initRes = await requestJSON<InitUploadResponse>('/api/v1/uploads', {
+    method: 'POST',
+    body: initBody,
+    signal: controller.signal,
+  });
+
+  const missingSet = new Set(initRes.missing_chunks ?? []);
+  const chunkSize = initRes.chunk_size || CHUNK_SIZE;
+  let completedChunks = chunkCount - missingSet.size;
+  let bytesSent = completedChunks * chunkSize;
+
+  const report = () => {
+    const pct = chunkCount === 0 ? 100 : Math.min(99, Math.round((completedChunks / chunkCount) * 100));
+    onProgress?.({
+      completedChunks,
+      totalChunks: Math.max(1, chunkCount),
+      bytesSent: Math.min(totalSize, bytesSent),
+      totalBytes: totalSize,
+      percent: pct,
+    });
+  };
+  report();
+
+  for (let i = 0; i < chunkCount; i++) {
+    if (!missingSet.has(i)) continue;
+    await controller.waitWhilePaused();
+    if (controller.isCancelled()) throw new DOMException('Upload cancelled', 'AbortError');
+
+    const start = i * chunkSize;
+    const end = Math.min(totalSize, start + chunkSize);
+    const slice = file.slice(start, end);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+      'X-Chunk-SHA256': chunkHashes[i],
+    };
+    const csrf = getCsrfToken();
+    if (csrf) headers['X-Onno-CSRF'] = csrf;
+
+    const putRes = await fetch(`/api/v1/uploads/${encodeURIComponent(initRes.upload_id)}/chunks/${i}`, {
+      method: 'PUT',
+      headers,
+      credentials: 'same-origin',
+      body: slice,
+      signal: controller.signal,
+    });
+
+    if (!putRes.ok) {
+      let code = 'upload_chunk_failed';
+      let message = `Chunk ${i + 1} failed (${putRes.status})`;
+      try {
+        const parsed = (await putRes.json()) as { error?: { code?: string; message?: string } };
+        if (parsed?.error) {
+          code = parsed.error.code ?? code;
+          message = parsed.error.message ?? message;
+        }
+      } catch {
+        // ignore
+      }
+      throw new ApiError(putRes.status, code, message);
+    }
+
+    completedChunks++;
+    bytesSent += end - start;
+    report();
+  }
+
+  await controller.waitWhilePaused();
+  if (controller.isCancelled()) throw new DOMException('Upload cancelled', 'AbortError');
+
+  const committed = await requestJSON<EntryMeta>(
+    `/api/v1/uploads/${encodeURIComponent(initRes.upload_id)}/commit`,
+    {
+      method: 'POST',
+      body: { idempotency_key: idempotencyKey },
+      signal: controller.signal,
+    },
+  );
+
+  onProgress?.({
+    completedChunks: Math.max(1, chunkCount),
+    totalChunks: Math.max(1, chunkCount),
+    bytesSent: totalSize,
+    totalBytes: totalSize,
+    percent: 100,
+  });
+
+  return committed;
+}
+
+export type SyncConnectionState = 'synced' | 'syncing' | 'offline';
+
+export function subscribeEvents(
+  instanceId: string | undefined,
+  callbacks: {
+    onChange: (ev: ChangeEvent) => void;
+    onConnectionChange: (state: SyncConnectionState) => void;
+  },
+): () => void {
+  if (typeof EventSource === 'undefined') {
+    return () => {};
+  }
+  const qs = new URLSearchParams();
+  if (instanceId) qs.set('instance_id', instanceId);
+  const url = `/api/v1/events${qs.toString() ? `?${qs.toString()}` : ''}`;
+
+  callbacks.onConnectionChange('syncing');
+  const es = new EventSource(url, { withCredentials: true });
+
+  es.addEventListener('connected', () => {
+    callbacks.onConnectionChange('synced');
+  });
+
+  es.addEventListener('change', (msg) => {
+    callbacks.onConnectionChange('synced');
+    try {
+      const parsed = JSON.parse((msg as MessageEvent).data) as ChangeEvent;
+      callbacks.onChange(parsed);
+    } catch {
+      // ignore malformed event
+    }
+  });
+
+  es.addEventListener('resync_required', () => {
+    callbacks.onChange({
+      change_id: 0,
+      entry_id: '',
+      path_nfc: '/',
+      event_type: 'resync_required',
+    });
+  });
+
+  es.onerror = () => {
+    if (es.readyState === EventSource.CLOSED) {
+      callbacks.onConnectionChange('offline');
+    } else {
+      callbacks.onConnectionChange('offline');
+    }
+  };
+
+  return () => {
+    es.close();
+  };
+}
