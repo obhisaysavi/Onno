@@ -127,6 +127,42 @@ func (s *Store) Writer() *sql.DB { return s.writer }
 // Reader returns the concurrent reader connection pool.
 func (s *Store) Reader() *sql.DB { return s.reader }
 
+// DBPath returns the filesystem path of the SQLite database file.
+func (s *Store) DBPath() string { return s.dbPath }
+
+// SetClock overrides the internal clock function (primarily for deterministic testing).
+func (s *Store) SetClock(nowFn func() time.Time) {
+	if nowFn != nil {
+		s.now = nowFn
+	}
+}
+
+// BackupSnapshot creates a consistent, self-contained SQLite snapshot at destPath using VACUUM INTO.
+func (s *Store) BackupSnapshot(ctx context.Context, destPath string) error {
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o700); err != nil {
+		return fmt.Errorf("store: mkdir backup dest: %w", err)
+	}
+	if err := os.Remove(destPath); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("store: remove existing snapshot target: %w", err)
+	}
+	if _, err := s.writer.ExecContext(ctx, `VACUUM INTO ?`, destPath); err != nil {
+		return fmt.Errorf("store: vacuum into snapshot: %w", err)
+	}
+	return nil
+}
+
+// RotateInstanceID generates and persists a brand-new hub instance_id (used by onno restore).
+func (s *Store) RotateInstanceID(ctx context.Context) (string, error) {
+	newID := uuid.NewString()
+	nowStr := s.now().UTC().Format(time.RFC3339Nano)
+	if _, err := s.writer.ExecContext(ctx,
+		`UPDATE hub_meta SET instance_id = ?, updated_at = ? WHERE id = 1`,
+		newID, nowStr); err != nil {
+		return "", fmt.Errorf("store: rotate instance_id: %w", err)
+	}
+	return newID, nil
+}
+
 func (s *Store) currentSchemaVersion(ctx context.Context) (int, bool, error) {
 	var tableName string
 	err := s.writer.QueryRowContext(ctx,

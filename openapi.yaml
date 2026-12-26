@@ -617,6 +617,226 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /files/history:
+    get:
+      operationId: getFileHistory
+      summary: List paginated revision history for a live or trashed file
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: path
+          in: query
+          schema: { type: string }
+        - name: entry_id
+          in: query
+          schema: { type: string }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Paginated revision history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryResponse"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /files/restore:
+    post:
+      operationId: restoreFile
+      summary: Restore a historical revision or a trashed file (rejects force_conflict_copy)
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entry_id: { type: string }
+                path: { type: string }
+                target_revision: { type: integer, minimum: 1 }
+                expected_revision: { type: integer }
+                target_path: { type: string }
+                force_conflict_copy: { type: boolean }
+      responses:
+        "200":
+          description: File restored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryMeta"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /trash:
+    get:
+      operationId: listTrash
+      summary: List paginated trashed entries within caller's folder scope
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Paginated trash listing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrashListResponse"
+  /trash/{entry_id}:
+    delete:
+      operationId: permanentDeleteTrashEntry
+      summary: Permanently delete a single trashed entry (admin human session only; 403 for all bearer tokens)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Entry permanently deleted
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /trash/empty:
+    post:
+      operationId: emptyTrash
+      summary: Permanently empty all trashed entries (admin human session only; 403 for all bearer tokens)
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: Trash emptied
+        "403":
+          $ref: "#/components/responses/Error"
+  /conflicts:
+    get:
+      operationId: listConflicts
+      summary: List paginated unresolved conflict entries within caller's folder scope
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: path
+          in: query
+          schema: { type: string }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Paginated conflict listing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictListResponse"
+  /conflicts/{entry_id}/resolve:
+    post:
+      operationId: resolveConflict
+      summary: Mark an unresolved conflict entry as resolved
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Conflict resolved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryMeta"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /search:
+    get:
+      operationId: searchFiles
+      summary: Permission-filtered FTS5 trigram filename and content search
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - name: path
+          in: query
+          schema: { type: string }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Paginated search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+  /changes:
+    get:
+      operationId: listChanges
+      summary: Non-streaming delta poll of monotonic file changes (410 Gone on resync_required)
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: since
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: instance_id
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Delta changes response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangesResponse"
+        "410":
+          $ref: "#/components/responses/Error"
+  /events:
+    get:
+      operationId: subscribeEvents
+      summary: Permission-filtered SSE stream of file changes (emits resync_required on cursor/instance mismatch)
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - name: since
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: instance_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Server-Sent Events stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
 components:
   securitySchemes:
     bearerAuth:
@@ -730,3 +950,87 @@ components:
           type: array
           items: { type: integer }
         expires_at: { type: string, format: date-time }
+    RevisionMeta:
+      type: object
+      required: [id, entry_id, revision, size, sha256, mime_type, author_type, author_name, created_at]
+      properties:
+        id: { type: string }
+        entry_id: { type: string }
+        revision: { type: integer }
+        parent_rev_id: { type: string }
+        merge_parent_rev_id: { type: string }
+        size: { type: integer }
+        sha256: { type: string }
+        mime_type: { type: string }
+        author_type: { type: string }
+        author_name: { type: string }
+        device_name: { type: string }
+        created_at: { type: string, format: date-time }
+    HistoryResponse:
+      type: object
+      required: [entry_id, path_nfc, revisions]
+      properties:
+        entry_id: { type: string }
+        path_nfc: { type: string }
+        revisions:
+          type: array
+          items: { $ref: "#/components/schemas/RevisionMeta" }
+        next_cursor: { type: string }
+    TrashEntry:
+      allOf:
+        - $ref: "#/components/schemas/EntryMeta"
+        - type: object
+          required: [deleted_at]
+          properties:
+            deleted_at: { type: string, format: date-time }
+    TrashListResponse:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/TrashEntry" }
+        next_cursor: { type: string }
+    ConflictListResponse:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/EntryMeta" }
+        next_cursor: { type: string }
+    SearchResultItem:
+      allOf:
+        - $ref: "#/components/schemas/EntryMeta"
+        - type: object
+          properties:
+            snippet: { type: string }
+    SearchResponse:
+      type: object
+      required: [query, results]
+      properties:
+        query: { type: string }
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/SearchResultItem" }
+        next_cursor: { type: string }
+    ChangeEvent:
+      type: object
+      required: [change_id, entry_id, event_type, path_nfc, rev_num, created_at]
+      properties:
+        change_id: { type: integer }
+        entry_id: { type: string }
+        event_type: { type: string }
+        path_nfc: { type: string }
+        rev_num: { type: integer }
+        created_at: { type: string, format: date-time }
+    ChangesResponse:
+      type: object
+      required: [instance_id, latest_change_id, changes, has_more]
+      properties:
+        instance_id: { type: string }
+        latest_change_id: { type: integer }
+        changes:
+          type: array
+          items: { $ref: "#/components/schemas/ChangeEvent" }
+        has_more: { type: boolean }

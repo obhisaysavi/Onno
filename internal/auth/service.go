@@ -93,6 +93,48 @@ type Service struct {
 
 	setupMu       sync.Mutex
 	setupCodeHash []byte
+
+	hookMu         sync.RWMutex
+	onTokenRevoked []func(tokenID string)
+	onUserDisabled []func(userID string)
+}
+
+// OnTokenRevoked registers a callback invoked immediately whenever a bearer token is revoked.
+func (s *Service) OnTokenRevoked(fn func(tokenID string)) {
+	if fn == nil {
+		return
+	}
+	s.hookMu.Lock()
+	s.onTokenRevoked = append(s.onTokenRevoked, fn)
+	s.hookMu.Unlock()
+}
+
+// OnUserDisabled registers a callback invoked immediately whenever a user account is disabled.
+func (s *Service) OnUserDisabled(fn func(userID string)) {
+	if fn == nil {
+		return
+	}
+	s.hookMu.Lock()
+	s.onUserDisabled = append(s.onUserDisabled, fn)
+	s.hookMu.Unlock()
+}
+
+func (s *Service) notifyTokenRevoked(tokenID string) {
+	s.hookMu.RLock()
+	hooks := append([]func(string){}, s.onTokenRevoked...)
+	s.hookMu.RUnlock()
+	for _, fn := range hooks {
+		fn(tokenID)
+	}
+}
+
+func (s *Service) notifyUserDisabled(userID string) {
+	s.hookMu.RLock()
+	hooks := append([]func(string){}, s.onUserDisabled...)
+	s.hookMu.RUnlock()
+	for _, fn := range hooks {
+		fn(userID)
+	}
 }
 
 // NewService creates a new AuthService backed by st.
@@ -566,6 +608,7 @@ func (s *Service) RevokeToken(ctx context.Context, actor *Principal, tokenID, ip
 	if err := s.store.RevokeToken(ctx, tokenID); err != nil {
 		return err
 	}
+	s.notifyTokenRevoked(tokenID)
 	s.audit(ctx, "token_revoked", actor, "token", tokenID, ip, map[string]any{"token_type": tok.TokenType})
 	return nil
 }
@@ -790,6 +833,94 @@ func (s *Service) CanAccessPath(ctx context.Context, p *Principal, rawPath, requ
 	return GrantsAllow(userGrants, normPath, requiredMode)
 }
 
+// EffectiveReadPrefixes returns the normalized lowercase folder prefixes the principal is currently
+// authorized to read (applying the privilege ceiling between token grants and user grants).
+// Returns []string{"/"} if the caller has full read access, or an empty slice if none.
+func (s *Service) EffectiveReadPrefixes(ctx context.Context, p *Principal) ([]string, error) {
+	if p == nil {
+		return nil, ErrUnauthorized
+	}
+	user, err := s.store.GetUserByID(ctx, p.User.ID)
+	if err != nil || user.DisabledAt != nil {
+		return nil, ErrUnauthorized
+	}
+
+	var tokenPrefixes []string
+	hasToken := p.Token != nil
+	if hasToken {
+		tok, err := s.store.GetTokenByID(ctx, p.Token.ID)
+		if err != nil || tok.RevokedAt != nil || (tok.ExpiresAt != nil && !s.now().UTC().Before(*tok.ExpiresAt)) {
+			return nil, ErrUnauthorized
+		}
+		for _, g := range tok.Grants {
+			if ModeSatisfies(g.Mode, store.ModeRead) {
+				tokenPrefixes = append(tokenPrefixes, strings.ToLower(g.PathPrefix))
+			}
+		}
+		if len(tokenPrefixes) == 0 {
+			return nil, nil
+		}
+	}
+
+	if user.Role == store.RoleAdmin {
+		if !hasToken {
+			return []string{"/"}, nil
+		}
+		return dedupePrefixes(tokenPrefixes), nil
+	}
+
+	userGrants, err := s.store.GetUserGrants(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	var userPrefixes []string
+	for _, g := range userGrants {
+		if ModeSatisfies(g.Mode, store.ModeRead) {
+			userPrefixes = append(userPrefixes, strings.ToLower(g.PathPrefix))
+		}
+	}
+	if len(userPrefixes) == 0 {
+		return nil, nil
+	}
+	if !hasToken {
+		return dedupePrefixes(userPrefixes), nil
+	}
+
+	// Intersect tokenPrefixes and userPrefixes under the privilege ceiling.
+	var intersected []string
+	for _, tp := range tokenPrefixes {
+		for _, up := range userPrefixes {
+			if PathMatchesPrefix(tp, up) {
+				intersected = append(intersected, tp)
+			} else if PathMatchesPrefix(up, tp) {
+				intersected = append(intersected, up)
+			}
+		}
+	}
+	return dedupePrefixes(intersected), nil
+}
+
+func dedupePrefixes(prefixes []string) []string {
+	if len(prefixes) == 0 {
+		return nil
+	}
+	for _, p := range prefixes {
+		if p == "/" {
+			return []string{"/"}
+		}
+	}
+	seen := make(map[string]struct{}, len(prefixes))
+	out := make([]string, 0, len(prefixes))
+	for _, p := range prefixes {
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	return out
+}
+
 // DisableUser enables or disables a user account (admin only). Disabling also revokes all active sessions.
 func (s *Service) DisableUser(ctx context.Context, adminActor *Principal, userID string, disabled bool, ip string) error {
 	if !adminActor.IsAdminSession() {
@@ -802,6 +933,7 @@ func (s *Service) DisableUser(ctx context.Context, adminActor *Principal, userID
 		if err := s.store.RevokeAllUserSessions(ctx, userID); err != nil {
 			return err
 		}
+		s.notifyUserDisabled(userID)
 	}
 	eventType := "user_enabled"
 	if disabled {

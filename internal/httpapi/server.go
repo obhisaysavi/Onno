@@ -106,6 +106,9 @@ func NewServer(st *store.Store, authSvc *auth.Service, cfg ServerConfig) (*Serve
 	if drv == nil {
 		drv = drive.NewService(st, bs, authSvc, drive.Options{Clock: cfg.Clock})
 	}
+	// Wire immediate SSE stream disconnection on token revocation or user disable.
+	authSvc.OnTokenRevoked(drv.Events().RevokeToken)
+	authSvc.OnUserDisabled(drv.Events().RevokeUser)
 
 	s := &Server{
 		cfg:            cfg,
@@ -131,6 +134,9 @@ func (s *Server) TLSMode() TLSMode { return s.tlsMode }
 
 // RateLimiter returns the per-token rate limiter.
 func (s *Server) RateLimiter() *TokenRateLimiter { return s.limiter }
+
+// Drive returns the underlying DriveService.
+func (s *Server) Drive() *drive.Service { return s.drive }
 
 func (s *Server) buildHandler() http.Handler {
 	mux := http.NewServeMux()
@@ -168,6 +174,18 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("POST /api/v1/uploads", s.requireAuth(s.handleInitUpload))
 	mux.HandleFunc("PUT /api/v1/uploads/{id}/chunks/{index}", s.requireAuth(s.handlePutUploadChunk))
 	mux.HandleFunc("POST /api/v1/uploads/{id}/commit", s.requireAuth(s.handleCommitUpload))
+
+	// History, Trash, Conflicts, Search & Real-Time Events (T-05)
+	mux.HandleFunc("GET /api/v1/files/history", s.requireAuth(s.handleFileHistory))
+	mux.HandleFunc("POST /api/v1/files/restore", s.requireAuth(s.handleFileRestore))
+	mux.HandleFunc("GET /api/v1/trash", s.requireAuth(s.handleListTrash))
+	mux.HandleFunc("DELETE /api/v1/trash/{entry_id}", s.requireAdmin(s.handlePermanentDeleteTrash))
+	mux.HandleFunc("POST /api/v1/trash/empty", s.requireAdmin(s.handleEmptyTrash))
+	mux.HandleFunc("GET /api/v1/conflicts", s.requireAuth(s.handleListConflicts))
+	mux.HandleFunc("POST /api/v1/conflicts/{entry_id}/resolve", s.requireAuth(s.handleResolveConflict))
+	mux.HandleFunc("GET /api/v1/search", s.requireAuth(s.handleSearch))
+	mux.HandleFunc("GET /api/v1/changes", s.requireAuth(s.handleListChanges))
+	mux.HandleFunc("GET /api/v1/events", s.requireAuth(s.handleEventsSSE))
 
 	// Admin endpoints
 	mux.HandleFunc("GET /api/v1/admin/settings", s.requireAdmin(s.handleGetSettings))

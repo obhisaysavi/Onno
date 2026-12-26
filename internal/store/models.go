@@ -7,9 +7,10 @@ import (
 
 // Sentinel repository errors.
 var (
-	ErrNotFound    = errors.New("not found")
-	ErrConflict    = errors.New("conflict")
-	ErrAlreadyUsed = errors.New("already used")
+	ErrNotFound       = errors.New("not found")
+	ErrConflict       = errors.New("conflict")
+	ErrAlreadyUsed    = errors.New("already used")
+	ErrResyncRequired = errors.New("resync required")
 )
 
 // Role constants for users.
