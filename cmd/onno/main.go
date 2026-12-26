@@ -53,9 +53,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runMV(args[1:], stdout, stderr)
 	case "rm":
 		return runRM(args[1:], stdout, stderr)
+	case "search":
+		return runSearch(args[1:], stdout, stderr)
+	case "history":
+		return runHistory(args[1:], stdout, stderr)
+	case "restore-file":
+		return runRestoreFile(args[1:], stdout, stderr)
+	case "resolve":
+		return runResolve(args[1:], stdout, stderr)
+	case "backup":
+		return runBackup(args[1:], stdout, stderr)
+	case "restore":
+		return runRestore(args[1:], stdout, stderr)
 	case "connect", "sync", "mount", "unmount", "mcp", "status", "ignored",
-		"resolve", "search", "history", "restore-file",
-		"backup", "restore", "upgrade", "uninstall":
+		"upgrade", "uninstall":
 		// Verify embedded web UI is wired into the binary.
 		_ = web.DistFS
 		_, _ = fmt.Fprintf(stderr, "onno %s: not yet implemented\n", args[0])

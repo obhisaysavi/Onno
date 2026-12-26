@@ -202,6 +202,27 @@ CREATE TABLE IF NOT EXISTS changes (
 CREATE INDEX IF NOT EXISTS idx_changes_created_at ON changes(created_at);
 `,
 	},
+	{
+		version: 3,
+		name:    "fts5_search_and_gc_state",
+		sql: `
+CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts5(
+	entry_id UNINDEXED,
+	path_nfc,
+	content,
+	tokenize = 'trigram'
+);
+
+CREATE TABLE IF NOT EXISTS gc_state (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	changes_pruned_through_id INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO gc_state (id, changes_pruned_through_id) VALUES (1, 0);
+
+CREATE INDEX IF NOT EXISTS idx_entries_deleted_at ON entries(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_entries_is_conflict ON entries(is_conflict, path_ci) WHERE deleted_at IS NULL AND is_conflict = 1;
+`,
+	},
 }
 
 // LatestSchemaVersion returns the highest built-in schema migration version.

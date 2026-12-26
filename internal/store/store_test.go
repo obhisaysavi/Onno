@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,7 +106,7 @@ func TestStorePreMigrationBackup(t *testing.T) {
 		t.Fatalf("expected instance_id preserved across migration")
 	}
 
-	expectedBackup := filepath.Join(dir, "onno.db.pre-migrate-v2-20260601T123000Z.bak")
+	expectedBackup := filepath.Join(dir, fmt.Sprintf("onno.db.pre-migrate-v%d-20260601T123000Z.bak", LatestSchemaVersion()))
 	info, err := os.Stat(expectedBackup)
 	if err != nil {
 		t.Fatalf("expected pre-migration backup %q to exist: %v", expectedBackup, err)

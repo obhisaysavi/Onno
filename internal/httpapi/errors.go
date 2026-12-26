@@ -65,6 +65,10 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		if conflictErr.UpdatedAt != nil {
 			details["updated_at"] = conflictErr.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
 		}
+		if conflictErr.Diff != "" {
+			details["diff"] = conflictErr.Diff
+			details["diff_truncated"] = conflictErr.DiffTruncated
+		}
 		writeError(w, http.StatusConflict, "conflict", conflictErr.Error(), details)
 		return
 	}
@@ -93,6 +97,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		errors.Is(err, drive.ErrChunkMismatch), errors.Is(err, drive.ErrMissingChunks), errors.Is(err, drive.ErrUploadExpired),
 		errors.Is(err, blobs.ErrChecksumMismatch), errors.Is(err, blobs.ErrChunkTooLarge), errors.Is(err, blobs.ErrInvalidHash):
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
+	case errors.Is(err, store.ErrResyncRequired), errors.Is(err, drive.ErrResyncRequired):
+		writeError(w, http.StatusGone, "resync_required", "client cursor expired or hub instance_id changed; full resync required", nil)
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, drive.ErrNotFound), errors.Is(err, blobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "resource not found", nil)
 	case errors.Is(err, store.ErrConflict), errors.Is(err, drive.ErrConflict):

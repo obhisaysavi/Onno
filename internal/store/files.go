@@ -52,10 +52,12 @@ type Revision struct {
 	CreatedAt        time.Time `json:"created_at"`
 }
 
-// EntryWithRevision pairs an Entry with its current Revision (nil for directories).
+// EntryWithRevision pairs an Entry with its current Revision (nil for directories)
+// and optionally the monotonic ChangeEvent produced by a mutation.
 type EntryWithRevision struct {
 	Entry    Entry
 	Revision *Revision
+	Change   *ChangeEvent
 }
 
 // RevisionChunk maps a revision's ordered chunk index to a content-addressed chunk.
@@ -376,6 +378,35 @@ func (s *Store) ensureParentFoldersTx(ctx context.Context, tx *sql.Tx, pathNFC s
 			return "", err
 		}
 
+		// Check if a soft-deleted directory exists at curCI (Folder deleted vs. child added/edited).
+		var trashedDirID string
+		qErr := tx.QueryRowContext(ctx, `
+			SELECT id FROM entries
+			WHERE path_ci = ? AND is_dir = 1 AND deleted_at IS NOT NULL
+			ORDER BY deleted_at DESC LIMIT 1`, curCI).Scan(&trashedDirID)
+		if qErr == nil && trashedDirID != "" {
+			var parentVal any
+			if parentID != "" {
+				parentVal = parentID
+			}
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE entries SET parent_id = ?, path_nfc = ?, deleted_at = NULL, updated_at = ?
+				WHERE id = ?`, parentVal, curNFC, nowStr, trashedDirID); err != nil {
+				return "", fmt.Errorf("store: resurrect parent folder %q: %w", curNFC, err)
+			}
+			if err := upsertFTSTx(ctx, tx, trashedDirID, curNFC, ""); err != nil {
+				return "", err
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO changes (entry_id, event_type, path_nfc, rev_num, created_at)
+				VALUES (?, 'folder_restored', ?, 0, ?)`,
+				trashedDirID, curNFC, nowStr); err != nil {
+				return "", fmt.Errorf("store: record folder_restored change: %w", err)
+			}
+			parentID = trashedDirID
+			continue
+		}
+
 		dirID := uuid.NewString()
 		var parentVal any
 		if parentID != "" {
@@ -391,6 +422,9 @@ func (s *Store) ensureParentFoldersTx(ctx context.Context, tx *sql.Tx, pathNFC s
 				return "", ErrConflict
 			}
 			return "", fmt.Errorf("store: create parent folder %q: %w", curNFC, err)
+		}
+		if err := upsertFTSTx(ctx, tx, dirID, curNFC, ""); err != nil {
+			return "", err
 		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO changes (entry_id, event_type, path_nfc, rev_num, created_at)
@@ -447,6 +481,9 @@ func (s *Store) CreateFolder(ctx context.Context, pathNFC, pathCI string) (*Entr
 			return nil, false, ErrConflict
 		}
 		return nil, false, fmt.Errorf("store: insert folder: %w", err)
+	}
+	if err := upsertFTSTx(ctx, tx, dirID, pathNFC, ""); err != nil {
+		return nil, false, err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO changes (entry_id, event_type, path_nfc, rev_num, created_at)
@@ -687,9 +724,19 @@ func (s *Store) RecordUploadSessionChunk(ctx context.Context, sessionID string, 
 	return tx.Commit()
 }
 
+// PreMergeRevision carries the incoming pre-merge revision data when committing a hub-side 3-way merge,
+// ensuring both pre-merge revisions remain stored and restorable in version history.
+type PreMergeRevision struct {
+	BaseRevID       string
+	WholeFileSHA256 string
+	TotalSize       int64
+	Chunks          []RevisionChunk
+}
+
 // CommitUploadParams carries verified metadata for atomically committing an upload session.
 type CommitUploadParams struct {
 	SessionID         string
+	EntryID           string // optional logical entry_id for Delete vs Edit and Rename vs Edit
 	TargetPathNFC     string
 	TargetPathCI      string
 	WholeFileSHA256   string
@@ -702,6 +749,8 @@ type CommitUploadParams struct {
 	ExpectedRevision  *int
 	CreateOnly        bool
 	ForceConflictCopy bool
+	IsConflictCopy    bool // explicitly commit as conflict copy (e.g. failed/ineligible sync/mount 3-way merge)
+	MergePreMerge     *PreMergeRevision
 	Executable        *bool
 	// ConflictCopyPathFn generates a unique conflict copy (pathNFC, pathCI) given an exists checker.
 	ConflictCopyPathFn func(exists func(pathCI string) bool) (string, string)
@@ -752,10 +801,55 @@ func (s *Store) CommitUploadTransaction(ctx context.Context, params CommitUpload
 			return nil, fmt.Errorf("store: ensure chunk %s: %w", c.ChunkHash, err)
 		}
 	}
+	if params.MergePreMerge != nil {
+		for _, c := range params.MergePreMerge.Chunks {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO chunks (chunk_hash, size_bytes, created_at, gc_marked_at)
+				VALUES (?, ?, ?, NULL)
+				ON CONFLICT(chunk_hash) DO UPDATE SET gc_marked_at = NULL`,
+				c.ChunkHash, c.ChunkSize, nowStr); err != nil {
+				return nil, fmt.Errorf("store: ensure pre-merge chunk %s: %w", c.ChunkHash, err)
+			}
+		}
+	}
 
-	existing, err := queryEntryByPathCI(ctx, tx, params.TargetPathCI)
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		return nil, err
+	targetNFC := params.TargetPathNFC
+	targetCI := params.TargetPathCI
+	var existing *Entry
+	resurrecting := false
+
+	if params.EntryID != "" {
+		byID, idErr := queryEntryByID(ctx, tx, params.EntryID)
+		if idErr == nil {
+			if byID.DeletedAt != nil {
+				// Delete vs. Edit: edit wins -> resurrect entry at its path if unoccupied.
+				if occupant, occErr := queryEntryByPathCI(ctx, tx, byID.PathCI); occErr == nil && occupant.ID != byID.ID {
+					// Another live file now occupies the original path; commit as conflict copy.
+					params.IsConflictCopy = true
+					targetNFC = byID.PathNFC
+					targetCI = byID.PathCI
+				} else {
+					existing = byID
+					targetNFC = byID.PathNFC
+					targetCI = byID.PathCI
+					resurrecting = true
+				}
+			} else {
+				// Rename vs. Edit: apply edit at entry's current (renamed) path.
+				existing = byID
+				targetNFC = byID.PathNFC
+				targetCI = byID.PathCI
+			}
+		} else if !errors.Is(idErr, ErrNotFound) {
+			return nil, idErr
+		}
+	}
+
+	if existing == nil && !params.IsConflictCopy {
+		existing, err = queryEntryByPathCI(ctx, tx, targetCI)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return nil, err
+		}
 	}
 
 	var existingRev *Revision
@@ -769,7 +863,7 @@ func (s *Store) CommitUploadTransaction(ctx context.Context, params CommitUpload
 	if existing != nil && existing.IsDir {
 		return nil, &RevisionConflictError{
 			CurrentEntry: existing,
-			Reason:       fmt.Sprintf("directory exists at %q", params.TargetPathNFC),
+			Reason:       fmt.Sprintf("directory exists at %q", targetNFC),
 		}
 	}
 
@@ -777,15 +871,21 @@ func (s *Store) CommitUploadTransaction(ctx context.Context, params CommitUpload
 		return nil, &RevisionConflictError{
 			CurrentEntry:    existing,
 			CurrentRevision: existingRev,
-			Reason:          fmt.Sprintf("entry already exists at %q", params.TargetPathNFC),
+			Reason:          fmt.Sprintf("entry already exists at %q", targetNFC),
 		}
 	}
 
-	targetNFC := params.TargetPathNFC
-	targetCI := params.TargetPathCI
 	createAsConflictCopy := false
-
-	if params.ExpectedRevision != nil {
+	if params.IsConflictCopy && params.ConflictCopyPathFn != nil {
+		createAsConflictCopy = true
+		targetNFC, targetCI = params.ConflictCopyPathFn(func(candidateCI string) bool {
+			_, qErr := queryEntryByPathCI(ctx, tx, candidateCI)
+			return qErr == nil
+		})
+		existing = nil
+		existingRev = nil
+		resurrecting = false
+	} else if params.ExpectedRevision != nil && params.MergePreMerge == nil {
 		currentRevNum := 0
 		if existingRev != nil {
 			currentRevNum = existingRev.RevNum
@@ -799,6 +899,7 @@ func (s *Store) CommitUploadTransaction(ctx context.Context, params CommitUpload
 				})
 				existing = nil
 				existingRev = nil
+				resurrecting = false
 			} else {
 				return nil, &RevisionConflictError{
 					CurrentEntry:    existing,
@@ -818,6 +919,7 @@ func (s *Store) CommitUploadTransaction(ctx context.Context, params CommitUpload
 	var entry Entry
 	var revNum int
 	var parentRevID string
+	var mergeParentRevID string
 	eventType := "file_created"
 
 	if existing == nil {
@@ -826,6 +928,9 @@ func (s *Store) CommitUploadTransaction(ctx context.Context, params CommitUpload
 		execFlag := false
 		if params.Executable != nil {
 			execFlag = *params.Executable
+		}
+		if createAsConflictCopy {
+			eventType = "conflict_created"
 		}
 		var parentVal any
 		if parentID != "" {
@@ -857,37 +962,84 @@ func (s *Store) CommitUploadTransaction(ctx context.Context, params CommitUpload
 	} else {
 		eventType = "file_updated"
 		entry = *existing
-		if existingRev != nil {
-			revNum = existingRev.RevNum + 1
-			parentRevID = existingRev.ID
-		} else {
-			revNum = 1
+		var maxRev int
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(rev_num), 0) FROM revisions WHERE entry_id = ?`, entry.ID).Scan(&maxRev); err != nil {
+			return nil, err
 		}
+		if existingRev != nil {
+			parentRevID = existingRev.ID
+		}
+		if params.MergePreMerge != nil {
+			// Insert incoming pre-merge revision first so BOTH pre-merge revisions remain restorable in history.
+			preMergeRevID := uuid.NewString()
+			preMergeRevNum := maxRev + 1
+			var baseParentVal any
+			if params.MergePreMerge.BaseRevID != "" {
+				baseParentVal = params.MergePreMerge.BaseRevID
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO revisions (id, entry_id, rev_num, parent_rev_id, merge_parent_rev_id,
+				                       size_bytes, sha256, mime_type, author_type, author_name, device_name, created_at)
+				VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+				preMergeRevID, entry.ID, preMergeRevNum, baseParentVal, params.MergePreMerge.TotalSize,
+				params.MergePreMerge.WholeFileSHA256, params.MimeType, params.AuthorType, params.AuthorName, params.DeviceName, nowStr); err != nil {
+				return nil, fmt.Errorf("store: insert pre-merge revision: %w", err)
+			}
+			for _, c := range params.MergePreMerge.Chunks {
+				if _, err := tx.ExecContext(ctx, `
+					INSERT INTO revision_chunks (revision_id, chunk_index, chunk_hash, chunk_size)
+					VALUES (?, ?, ?, ?)`, preMergeRevID, c.ChunkIndex, c.ChunkHash, c.ChunkSize); err != nil {
+					return nil, fmt.Errorf("store: insert pre-merge revision chunk %d: %w", c.ChunkIndex, err)
+				}
+			}
+			mergeParentRevID = preMergeRevID
+			revNum = preMergeRevNum + 1
+		} else {
+			revNum = maxRev + 1
+		}
+
 		execFlag := existing.Executable
 		if params.Executable != nil {
 			execFlag = *params.Executable
 		}
+		var parentVal any
+		if parentID != "" {
+			parentVal = parentID
+		}
+		entry.ParentID = parentID
 		entry.CurrentRevisionID = revID
 		entry.Executable = execFlag
+		entry.DeletedAt = nil
 		entry.UpdatedAt = now
-		_, err = tx.ExecContext(ctx, `
-			UPDATE entries SET current_revision_id = ?, executable = ?, updated_at = ?
-			WHERE id = ?`,
-			revID, boolToInt(execFlag), nowStr, entry.ID)
+		if resurrecting {
+			eventType = "file_restored"
+			_, err = tx.ExecContext(ctx, `
+				UPDATE entries SET parent_id = ?, current_revision_id = ?, deleted_at = NULL, executable = ?, updated_at = ?
+				WHERE id = ?`,
+				parentVal, revID, boolToInt(execFlag), nowStr, entry.ID)
+		} else {
+			_, err = tx.ExecContext(ctx, `
+				UPDATE entries SET current_revision_id = ?, executable = ?, updated_at = ?
+				WHERE id = ?`,
+				revID, boolToInt(execFlag), nowStr, entry.ID)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("store: update entry: %w", err)
 		}
 	}
 
-	var parentRevVal any
+	var parentRevVal, mergeParentRevVal any
 	if parentRevID != "" {
 		parentRevVal = parentRevID
+	}
+	if mergeParentRevID != "" {
+		mergeParentRevVal = mergeParentRevID
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO revisions (id, entry_id, rev_num, parent_rev_id, merge_parent_rev_id,
 		                       size_bytes, sha256, mime_type, author_type, author_name, device_name, created_at)
-		VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
-		revID, entry.ID, revNum, parentRevVal, params.TotalSize, params.WholeFileSHA256,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		revID, entry.ID, revNum, parentRevVal, mergeParentRevVal, params.TotalSize, params.WholeFileSHA256,
 		params.MimeType, params.AuthorType, params.AuthorName, params.DeviceName, nowStr)
 	if err != nil {
 		return nil, fmt.Errorf("store: insert revision: %w", err)
@@ -908,31 +1060,50 @@ func (s *Store) CommitUploadTransaction(ctx context.Context, params CommitUpload
 		return nil, fmt.Errorf("store: mark upload committed: %w", err)
 	}
 
-	if _, err := tx.ExecContext(ctx, `
+	// Synchronously index filename/path in FTS5 (content is indexed asynchronously by DriveService).
+	if err := upsertFTSTx(ctx, tx, entry.ID, entry.PathNFC, ""); err != nil {
+		return nil, err
+	}
+
+	changeRes, err := tx.ExecContext(ctx, `
 		INSERT INTO changes (entry_id, event_type, path_nfc, rev_num, created_at)
 		VALUES (?, ?, ?, ?, ?)`,
-		entry.ID, eventType, entry.PathNFC, revNum, nowStr); err != nil {
+		entry.ID, eventType, entry.PathNFC, revNum, nowStr)
+	if err != nil {
 		return nil, fmt.Errorf("store: insert commit change: %w", err)
 	}
+	changeID, _ := changeRes.LastInsertId()
 
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("store: commit upload tx: %w", err)
 	}
 
 	rev := &Revision{
-		ID:          revID,
-		EntryID:     entry.ID,
-		RevNum:      revNum,
-		ParentRevID: parentRevID,
-		SizeBytes:   params.TotalSize,
-		SHA256:      params.WholeFileSHA256,
-		MimeType:    params.MimeType,
-		AuthorType:  params.AuthorType,
-		AuthorName:  params.AuthorName,
-		DeviceName:  params.DeviceName,
-		CreatedAt:   now,
+		ID:               revID,
+		EntryID:          entry.ID,
+		RevNum:           revNum,
+		ParentRevID:      parentRevID,
+		MergeParentRevID: mergeParentRevID,
+		SizeBytes:        params.TotalSize,
+		SHA256:           params.WholeFileSHA256,
+		MimeType:         params.MimeType,
+		AuthorType:       params.AuthorType,
+		AuthorName:       params.AuthorName,
+		DeviceName:       params.DeviceName,
+		CreatedAt:        now,
 	}
-	return &EntryWithRevision{Entry: entry, Revision: rev}, nil
+	return &EntryWithRevision{
+		Entry:    entry,
+		Revision: rev,
+		Change: &ChangeEvent{
+			ChangeID:  changeID,
+			EntryID:   entry.ID,
+			EventType: eventType,
+			PathNFC:   entry.PathNFC,
+			RevNum:    revNum,
+			CreatedAt: now,
+		},
+	}, nil
 }
 
 // UpdateEntryExecutable updates the executable metadata flag on a live file entry.
@@ -982,18 +1153,31 @@ func (s *Store) UpdateEntryExecutable(ctx context.Context, entryID string, expec
 	if rev != nil {
 		revNum = rev.RevNum
 	}
-	if _, err := tx.ExecContext(ctx, `
+	changeRes, err := tx.ExecContext(ctx, `
 		INSERT INTO changes (entry_id, event_type, path_nfc, rev_num, created_at)
 		VALUES (?, 'meta_updated', ?, ?, ?)`,
-		entry.ID, entry.PathNFC, revNum, nowStr); err != nil {
+		entry.ID, entry.PathNFC, revNum, nowStr)
+	if err != nil {
 		return nil, err
 	}
+	changeID, _ := changeRes.LastInsertId()
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	entry.Executable = executable
 	entry.UpdatedAt = now
-	return &EntryWithRevision{Entry: *entry, Revision: rev}, nil
+	return &EntryWithRevision{
+		Entry:    *entry,
+		Revision: rev,
+		Change: &ChangeEvent{
+			ChangeID:  changeID,
+			EntryID:   entry.ID,
+			EventType: "meta_updated",
+			PathNFC:   entry.PathNFC,
+			RevNum:    revNum,
+			CreatedAt: now,
+		},
+	}, nil
 }
 
 // MoveEntry atomically moves a live file or directory to destPathNFC/destPathCI.
@@ -1080,6 +1264,10 @@ func (s *Store) MoveEntry(ctx context.Context, entryID string, expectedRev *int,
 		return nil, err
 	}
 
+	if err := updateFTSPathTx(ctx, tx, entry.ID, destPathNFC); err != nil {
+		return nil, err
+	}
+
 	// If moving a directory, update all live descendants' paths.
 	if entry.IsDir {
 		prefixCI := oldCI + "/"
@@ -1117,6 +1305,9 @@ func (s *Store) MoveEntry(ctx context.Context, entryID string, expectedRev *int,
 				newChildNFC, newChildCI, nowStr, c.id); err != nil {
 				return nil, err
 			}
+			if err := updateFTSPathTx(ctx, tx, c.id, newChildNFC); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -1124,12 +1315,14 @@ func (s *Store) MoveEntry(ctx context.Context, entryID string, expectedRev *int,
 	if rev != nil {
 		revNum = rev.RevNum
 	}
-	if _, err := tx.ExecContext(ctx, `
+	changeRes, err := tx.ExecContext(ctx, `
 		INSERT INTO changes (entry_id, event_type, path_nfc, rev_num, created_at)
 		VALUES (?, 'moved', ?, ?, ?)`,
-		entry.ID, destPathNFC, revNum, nowStr); err != nil {
+		entry.ID, destPathNFC, revNum, nowStr)
+	if err != nil {
 		return nil, err
 	}
+	changeID, _ := changeRes.LastInsertId()
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -1139,7 +1332,18 @@ func (s *Store) MoveEntry(ctx context.Context, entryID string, expectedRev *int,
 	entry.PathCI = destPathCI
 	entry.IsConflict = false
 	entry.UpdatedAt = now
-	return &EntryWithRevision{Entry: *entry, Revision: rev}, nil
+	return &EntryWithRevision{
+		Entry:    *entry,
+		Revision: rev,
+		Change: &ChangeEvent{
+			ChangeID:  changeID,
+			EntryID:   entry.ID,
+			EventType: "moved",
+			PathNFC:   destPathNFC,
+			RevNum:    revNum,
+			CreatedAt: now,
+		},
+	}, nil
 }
 
 // SoftDeleteEntry marks a live entry (and any live descendants if it is a directory) as deleted.
@@ -1186,8 +1390,18 @@ func (s *Store) SoftDeleteEntry(ctx context.Context, entryID string, expectedRev
 		return nil, err
 	}
 
+	if err := deleteFTSTx(ctx, tx, entry.ID); err != nil {
+		return nil, err
+	}
+
 	if entry.IsDir {
 		prefixCI := entry.PathCI + "/"
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM entries_fts
+			WHERE entry_id IN (SELECT id FROM entries WHERE deleted_at IS NULL AND path_ci LIKE ? ESCAPE '\')`,
+			escapeLike(prefixCI)+"%"); err != nil {
+			return nil, err
+		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE entries SET deleted_at = ?, is_conflict = 0, updated_at = ?
 			WHERE deleted_at IS NULL AND path_ci LIKE ? ESCAPE '\'`,
@@ -1200,12 +1414,14 @@ func (s *Store) SoftDeleteEntry(ctx context.Context, entryID string, expectedRev
 	if rev != nil {
 		revNum = rev.RevNum
 	}
-	if _, err := tx.ExecContext(ctx, `
+	changeRes, err := tx.ExecContext(ctx, `
 		INSERT INTO changes (entry_id, event_type, path_nfc, rev_num, created_at)
 		VALUES (?, 'deleted', ?, ?, ?)`,
-		entry.ID, entry.PathNFC, revNum, nowStr); err != nil {
+		entry.ID, entry.PathNFC, revNum, nowStr)
+	if err != nil {
 		return nil, err
 	}
+	changeID, _ := changeRes.LastInsertId()
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -1213,7 +1429,18 @@ func (s *Store) SoftDeleteEntry(ctx context.Context, entryID string, expectedRev
 	entry.DeletedAt = &now
 	entry.IsConflict = false
 	entry.UpdatedAt = now
-	return &EntryWithRevision{Entry: *entry, Revision: rev}, nil
+	return &EntryWithRevision{
+		Entry:    *entry,
+		Revision: rev,
+		Change: &ChangeEvent{
+			ChangeID:  changeID,
+			EntryID:   entry.ID,
+			EventType: "deleted",
+			PathNFC:   entry.PathNFC,
+			RevNum:    revNum,
+			CreatedAt: now,
+		},
+	}, nil
 }
 
 // ListChanges returns monotonic change rows strictly after sinceID.

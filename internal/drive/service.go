@@ -1,6 +1,7 @@
 package drive
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,13 +39,15 @@ var (
 	ErrForbidden           = auth.ErrForbidden
 )
 
-// ConflictError wraps a 409 Conflict with current revision details for API/MCP/Web clients.
+// ConflictError wraps a 409 Conflict with current revision details and optional unified diff summary.
 type ConflictError struct {
 	Reason          string
 	CurrentRevision int
 	CurrentSHA256   string
 	Author          string
 	UpdatedAt       *time.Time
+	Diff            string
+	DiffTruncated   bool
 }
 
 func (e *ConflictError) Error() string {
@@ -140,12 +144,16 @@ type Options struct {
 	Clock func() time.Time
 }
 
-// Service implements core file/folder CRUD, chunked resumable uploads, and access-controlled deduplication.
+// Service implements core file/folder CRUD, chunked resumable uploads, 3-way auto-merge,
+// conflict resolution, FTS5 search, SSE events, GC, and backup/restore.
 type Service struct {
-	store *store.Store
-	blobs blobs.BlobStore
-	auth  *auth.Service
-	now   func() time.Time
+	store   *store.Store
+	blobs   blobs.BlobStore
+	auth    *auth.Service
+	now     func() time.Time
+	events  *EventHub
+	indexer *SearchIndexer
+	gcMu    sync.RWMutex
 }
 
 // NewService creates a new DriveService.
@@ -155,10 +163,25 @@ func NewService(st *store.Store, bs blobs.BlobStore, authSvc *auth.Service, opts
 		nowFn = time.Now
 	}
 	return &Service{
-		store: st,
-		blobs: bs,
-		auth:  authSvc,
-		now:   nowFn,
+		store:   st,
+		blobs:   bs,
+		auth:    authSvc,
+		now:     nowFn,
+		events:  NewEventHub(authSvc, nowFn),
+		indexer: NewSearchIndexer(st, bs),
+	}
+}
+
+// Events returns the real-time SSE EventHub.
+func (s *Service) Events() *EventHub { return s.events }
+
+// Indexer returns the async FTS5 content indexer.
+func (s *Service) Indexer() *SearchIndexer { return s.indexer }
+
+// Close cleanly stops background workers (such as the async FTS5 content indexer).
+func (s *Service) Close() {
+	if s.indexer != nil {
+		s.indexer.Close()
 	}
 }
 
@@ -554,8 +577,34 @@ func (s *Service) CommitUpload(ctx context.Context, p *auth.Principal, uploadID,
 	actorType, actorName, deviceName := actorInfo(p)
 	now := s.now().UTC()
 
-	ewr, err := s.store.CommitUploadTransaction(ctx, store.CommitUploadParams{
+	// Check if entry_id resolves to an existing entry (Rename vs. Edit or Delete vs. Edit).
+	var existing *store.EntryWithRevision
+	if sess.EntryID != "" {
+		if byID, idErr := s.store.GetEntryWithRevisionByID(ctx, sess.EntryID); idErr == nil {
+			existing = byID
+			// If renamed, ensure caller also has write permission on the entry's current path.
+			if byID.Entry.PathCI != pathCI {
+				if err := s.auth.AuthorizePath(ctx, p, byID.Entry.PathNFC, store.ModeWrite, ip); err != nil {
+					return nil, err
+				}
+				pathNFC = byID.Entry.PathNFC
+				pathCI = byID.Entry.PathCI
+			}
+		} else if !errors.Is(idErr, store.ErrNotFound) {
+			return nil, idErr
+		}
+	}
+	if existing == nil {
+		if byPath, pErr := s.store.GetEntryWithRevisionByPathCI(ctx, pathCI); pErr == nil {
+			existing = byPath
+		} else if !errors.Is(pErr, store.ErrNotFound) {
+			return nil, pErr
+		}
+	}
+
+	commitParams := store.CommitUploadParams{
 		SessionID:         sess.ID,
+		EntryID:           sess.EntryID,
 		TargetPathNFC:     pathNFC,
 		TargetPathCI:      pathCI,
 		WholeFileSHA256:   wholeSHA,
@@ -572,13 +621,193 @@ func (s *Service) CommitUpload(ctx context.Context, p *auth.Principal, uploadID,
 		ConflictCopyPathFn: func(exists func(string) bool) (string, string) {
 			return FormatConflictCopyPath(pathNFC, actorName, now, exists)
 		},
-	})
+	}
+
+	// Detect stale expected_revision on a live file before committing.
+	isStale := false
+	if sess.ExpectedRevision != nil && existing != nil && existing.Entry.DeletedAt == nil && !existing.Entry.IsDir {
+		curRevNum := 0
+		if existing.Revision != nil {
+			curRevNum = existing.Revision.RevNum
+		}
+		if curRevNum != *sess.ExpectedRevision {
+			isStale = true
+		}
+	}
+
+	if isStale {
+		if sess.ClientMode == store.ClientModeSync || sess.ClientMode == store.ClientModeMount {
+			// Hub-side 3-way text auto-merge (sync/mount ONLY, spec/03 §5).
+			mergedBytes, baseRevID, mergedOK := s.tryThreeWayMerge(ctx, existing, *sess.ExpectedRevision, revChunks, sess.TotalSize)
+			if mergedOK {
+				mergedChunks, mergedSHA, err := s.storeBytesAsChunks(ctx, mergedBytes)
+				if err != nil {
+					return nil, err
+				}
+				commitParams.MergePreMerge = &store.PreMergeRevision{
+					BaseRevID:       baseRevID,
+					WholeFileSHA256: wholeSHA,
+					TotalSize:       sess.TotalSize,
+					Chunks:          revChunks,
+				}
+				commitParams.Chunks = mergedChunks
+				commitParams.WholeFileSHA256 = mergedSHA
+				commitParams.TotalSize = int64(len(mergedBytes))
+			} else {
+				// Overlapping hunks or ineligible for auto-merge -> keep head at canonical path
+				// and commit incoming version as flagged conflict copy.
+				commitParams.IsConflictCopy = true
+			}
+		} else if !sess.ForceConflictCopy {
+			// HTTP API / Web Editor / MCP: always return 409 Conflict immediately with <= 64 KiB diff.
+			ce := &ConflictError{
+				Reason: fmt.Sprintf("expected revision %d, but current revision is %d", *sess.ExpectedRevision, existing.Revision.RevNum),
+			}
+			if existing.Revision != nil {
+				ce.CurrentRevision = existing.Revision.RevNum
+				ce.CurrentSHA256 = existing.Revision.SHA256
+				ce.Author = existing.Revision.AuthorName
+				t := existing.Revision.CreatedAt
+				ce.UpdatedAt = &t
+				diffStr, truncated := s.computeConflictDiff(ctx, existing.Revision, revChunks, sess.TotalSize)
+				ce.Diff = diffStr
+				ce.DiffTruncated = truncated
+			}
+			return nil, ce
+		}
+	}
+
+	ewr, err := s.store.CommitUploadTransaction(ctx, commitParams)
 	if err != nil {
 		return nil, translateStoreErr(err)
 	}
 
+	if ewr.Change != nil {
+		s.events.Publish(*ewr.Change)
+	}
+	if ewr.Revision != nil {
+		s.indexer.Enqueue(ewr.Entry.ID, ewr.Revision.ID, ewr.Revision.SizeBytes)
+	}
+
 	m := toEntryMeta(ewr)
 	return &m, nil
+}
+
+func (s *Service) readChunksBounded(ctx context.Context, chunks []store.RevisionChunk, maxBytes int64) ([]byte, error) {
+	var buf bytes.Buffer
+	for _, c := range chunks {
+		if int64(buf.Len())+c.ChunkSize > maxBytes {
+			return nil, ErrFileTooLarge
+		}
+		rc, _, err := s.blobs.GetChunk(ctx, c.ChunkHash)
+		if err != nil {
+			return nil, err
+		}
+		_, copyErr := io.Copy(&buf, io.LimitReader(rc, maxBytes+1-int64(buf.Len())))
+		closeErr := rc.Close()
+		if copyErr != nil {
+			return nil, copyErr
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		if int64(buf.Len()) > maxBytes {
+			return nil, ErrFileTooLarge
+		}
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *Service) tryThreeWayMerge(ctx context.Context, existing *store.EntryWithRevision, baseRevNum int, incomingChunks []store.RevisionChunk, incomingSize int64) ([]byte, string, bool) {
+	if existing == nil || existing.Revision == nil {
+		return nil, "", false
+	}
+	if IsMergeExcludedExt(existing.Entry.PathNFC) {
+		return nil, "", false
+	}
+	if incomingSize > MaxMergeFileBytes || existing.Revision.SizeBytes > MaxMergeFileBytes {
+		return nil, "", false
+	}
+	if baseRevNum <= 0 {
+		return nil, "", false
+	}
+	baseRev, err := s.store.GetRevisionByEntryAndNum(ctx, existing.Entry.ID, baseRevNum)
+	if err != nil || baseRev.SizeBytes > MaxMergeFileBytes {
+		return nil, "", false
+	}
+	baseChunks, err := s.store.GetRevisionChunks(ctx, baseRev.ID)
+	if err != nil {
+		return nil, "", false
+	}
+	headChunks, err := s.store.GetRevisionChunks(ctx, existing.Revision.ID)
+	if err != nil {
+		return nil, "", false
+	}
+
+	baseBytes, err := s.readChunksBounded(ctx, baseChunks, MaxMergeFileBytes)
+	if err != nil {
+		return nil, "", false
+	}
+	headBytes, err := s.readChunksBounded(ctx, headChunks, MaxMergeFileBytes)
+	if err != nil {
+		return nil, "", false
+	}
+	incomingBytes, err := s.readChunksBounded(ctx, incomingChunks, MaxMergeFileBytes)
+	if err != nil {
+		return nil, "", false
+	}
+
+	merged, ok := ThreeWayMerge(baseBytes, headBytes, incomingBytes)
+	if !ok {
+		return nil, "", false
+	}
+	return merged, baseRev.ID, true
+}
+
+func (s *Service) storeBytesAsChunks(ctx context.Context, data []byte) ([]store.RevisionChunk, string, error) {
+	wholeSum := sha256.Sum256(data)
+	wholeSHA := hex.EncodeToString(wholeSum[:])
+	if len(data) == 0 {
+		return nil, emptyFileSHA256, nil
+	}
+	var chunks []store.RevisionChunk
+	for idx, off := 0, 0; off < len(data); idx, off = idx+1, off+blobs.MaxChunkSize {
+		end := off + blobs.MaxChunkSize
+		if end > len(data) {
+			end = len(data)
+		}
+		part := data[off:end]
+		cSum := sha256.Sum256(part)
+		cHash := hex.EncodeToString(cSum[:])
+		if _, err := s.blobs.PutChunk(ctx, cHash, bytes.NewReader(part), int64(len(part))); err != nil {
+			return nil, "", err
+		}
+		chunks = append(chunks, store.RevisionChunk{
+			ChunkIndex: idx,
+			ChunkHash:  cHash,
+			ChunkSize:  int64(len(part)),
+		})
+	}
+	return chunks, wholeSHA, nil
+}
+
+func (s *Service) computeConflictDiff(ctx context.Context, headRev *store.Revision, incomingChunks []store.RevisionChunk, incomingSize int64) (string, bool) {
+	if headRev == nil || headRev.SizeBytes > MaxMergeFileBytes || incomingSize > MaxMergeFileBytes {
+		return "", false
+	}
+	headChunks, err := s.store.GetRevisionChunks(ctx, headRev.ID)
+	if err != nil {
+		return "", false
+	}
+	headBytes, err := s.readChunksBounded(ctx, headChunks, MaxMergeFileBytes)
+	if err != nil {
+		return "", false
+	}
+	incomingBytes, err := s.readChunksBounded(ctx, incomingChunks, MaxMergeFileBytes)
+	if err != nil {
+		return "", false
+	}
+	return UnifiedDiffSummary(fmt.Sprintf("current (rev %d)", headRev.RevNum), "incoming", headBytes, incomingBytes, MaxConflictDiffBytes)
 }
 
 func (s *Service) verifySessionOwner(p *auth.Principal, sess *store.UploadSession) error {
@@ -712,6 +941,9 @@ func (s *Service) PatchMeta(ctx context.Context, p *auth.Principal, req PatchMet
 	if err != nil {
 		return nil, translateStoreErr(err)
 	}
+	if updated.Change != nil {
+		s.events.Publish(*updated.Change)
+	}
 	m := toEntryMeta(updated)
 	return &m, nil
 }
@@ -777,6 +1009,15 @@ func (s *Service) CreateFolder(ctx context.Context, p *auth.Principal, rawPath, 
 	if err != nil {
 		return nil, false, translateStoreErr(err)
 	}
+	if created {
+		s.events.Publish(store.ChangeEvent{
+			EntryID:   entry.ID,
+			EventType: "folder_created",
+			PathNFC:   entry.PathNFC,
+			RevNum:    0,
+			CreatedAt: entry.CreatedAt,
+		})
+	}
 	m := toEntryMeta(&store.EntryWithRevision{Entry: *entry})
 	return &m, created, nil
 }
@@ -819,9 +1060,47 @@ func (s *Service) Move(ctx context.Context, p *auth.Principal, req MoveRequest, 
 		return nil, err
 	}
 
+	// Rename vs. Rename (spec/03 §6): if caller passed both entry_id and source_path, and the entry
+	// has ALREADY been moved to a different path by another concurrent client, keep both:
+	// earlier commit keeps its target path, and this second commit stays at destNFC (adding .conflict-...
+	// only if destNFC is already occupied) flagged is_conflict = true.
+	if strings.TrimSpace(req.EntryID) != "" && strings.TrimSpace(req.SourcePath) != "" && !ewr.Entry.IsDir {
+		if _, srcCI, normErr := NormalizeAndValidatePath(req.SourcePath); normErr == nil && srcCI != ewr.Entry.PathCI {
+			if req.ExpectedRevision != nil && ewr.Revision != nil && ewr.Revision.RevNum != *req.ExpectedRevision {
+				return nil, &ConflictError{
+					Reason:          fmt.Sprintf("expected revision %d, but current revision is %d", *req.ExpectedRevision, ewr.Revision.RevNum),
+					CurrentRevision: ewr.Revision.RevNum,
+					CurrentSHA256:   ewr.Revision.SHA256,
+					Author:          ewr.Revision.AuthorName,
+					UpdatedAt:       &ewr.Revision.CreatedAt,
+				}
+			}
+			actorType, actorName, deviceName := actorInfo(p)
+			now := s.now().UTC()
+			dup, err := s.store.DuplicateEntryForRenameConflict(ctx, ewr.Entry.ID, destNFC, destCI, actorType, actorName, deviceName,
+				func(exists func(string) bool) (string, string) {
+					return FormatConflictCopyPath(destNFC, actorName, now, exists)
+				})
+			if err != nil {
+				return nil, translateStoreErr(err)
+			}
+			if dup.Change != nil {
+				s.events.Publish(*dup.Change)
+			}
+			if dup.Revision != nil {
+				s.indexer.Enqueue(dup.Entry.ID, dup.Revision.ID, dup.Revision.SizeBytes)
+			}
+			m := toEntryMeta(dup)
+			return &m, nil
+		}
+	}
+
 	moved, err := s.store.MoveEntry(ctx, ewr.Entry.ID, req.ExpectedRevision, destNFC, destCI)
 	if err != nil {
 		return nil, translateStoreErr(err)
+	}
+	if moved.Change != nil {
+		s.events.Publish(*moved.Change)
 	}
 	m := toEntryMeta(moved)
 	return &m, nil
@@ -848,6 +1127,9 @@ func (s *Service) Delete(ctx context.Context, p *auth.Principal, req DeleteReque
 	deleted, err := s.store.SoftDeleteEntry(ctx, ewr.Entry.ID, req.ExpectedRevision)
 	if err != nil {
 		return nil, translateStoreErr(err)
+	}
+	if deleted.Change != nil {
+		s.events.Publish(*deleted.Change)
 	}
 	m := toEntryMeta(deleted)
 	return &m, nil
