@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-view="files">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Onno — Direction 2: Index Grid</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #F3F4F6;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EAECEF;
+      --bg-hover: #F5F7FA;
+      --ink-primary: #111317;
+      --ink-secondary: #434A56;
+      --ink-muted: #5C6574;
+      --rule-strong: #1F242D;
+      --rule-hairline: #D4D8DF;
+      --accent-blue: #184EC7;
+      --accent-blue-hover: #123D9E;
+      --accent-blue-tint: #E8F0FE;
+      --agent-signal: #B84209;
+      --agent-tint: #FEF0E6;
+      --synced-ink: #126B41;
+      --synced-tint: #E2F5EB;
+      --syncing-ink: #8C4E00;
+      --syncing-tint: #FFF3DC;
+      --conflict-ink: #B71C1C;
+      --conflict-tint: #FDEAEA;
+      --font-display: 'Space Grotesk', system-ui, sans-serif;
+      --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg-canvas: #0D0F13;
+      --bg-surface: #14171E;
+      --bg-subtle: #1B2029;
+      --bg-hover: #1E2430;
+      --ink-primary: #EEF1F6;
+      --ink-secondary: #B4BCCB;
+      --ink-muted: #8E98AA;
+      --rule-strong: #394254;
+      --rule-hairline: #252B37;
+      --accent-blue: #6196FF;
+      --accent-blue-hover: #80ACFF;
+      --accent-blue-tint: #192847;
+      --agent-signal: #F7944D;
+      --agent-tint: #332014;
+      --synced-ink: #47D691;
+      --synced-tint: #112B1E;
+      --syncing-ink: #F2BA54;
+      --syncing-tint: #30240E;
+      --conflict-ink: #FF7B7B;
+      --conflict-tint: #351618;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      line-height: 1.45;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .demo-bar {
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      z-index: 1000;
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      padding: 4px 8px;
+      background: var(--bg-surface);
+      border: 1px solid var(--rule-strong);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .demo-bar button {
+      border: 1px solid var(--rule-hairline);
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+      padding: 3px 8px;
+      font: inherit;
+      cursor: pointer;
+    }
+    .demo-bar button.active {
+      background: var(--accent-blue);
+      color: #FFFFFF;
+      border-color: var(--accent-blue);
+    }
+    [data-theme="dark"] .demo-bar button.active { color: #0D0F13; }
+    body.capture-mode .demo-bar { display: none; }
+
+    /* Signature Top Telemetry Strip */
+    .telemetry-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 20px;
+      background: var(--ink-primary);
+      color: var(--bg-surface);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.02em;
+      gap: 16px;
+    }
+    [data-theme="dark"] .telemetry-strip {
+      background: #08090C;
+      color: var(--ink-secondary);
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+    .telemetry-group {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .telemetry-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      background: #38D389;
+      margin-right: 6px;
+    }
+
+    /* App Grid */
+    .shell {
+      display: grid;
+      grid-template-columns: 224px 1fr;
+      min-height: calc(100vh - 29px);
+    }
+
+    /* Sidebar Rail */
+    .rail {
+      background: var(--bg-surface);
+      border-right: 1px solid var(--rule-hairline);
+      display: flex;
+      flex-direction: column;
+    }
+    .rail-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 16px 16px;
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+    .rail-brand-name {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+    }
+    .rail-nav {
+      list-style: none;
+      padding: 10px 0;
+    }
+    .rail-nav li a {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 16px;
+      text-decoration: none;
+      color: var(--ink-secondary);
+      font-weight: 500;
+      border-left: 3px solid transparent;
+    }
+    .rail-nav li a:hover {
+      background: var(--bg-hover);
+      color: var(--ink-primary);
+    }
+    .rail-nav li a.active {
+      background: var(--accent-blue-tint);
+      color: var(--accent-blue);
+      border-left-color: var(--accent-blue);
+      font-weight: 600;
+    }
+    .rail-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .rail-divider {
+      height: 1px;
+      background: var(--rule-hairline);
+      margin: 8px 0;
+    }
+    .rail-index {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+    .rail-alert {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 5px;
+      background: var(--conflict-tint);
+      color: var(--conflict-ink);
+    }
+
+    .rail-legend {
+      margin-top: auto;
+      padding: 14px 16px;
+      border-top: 1px solid var(--rule-hairline);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .legend-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .bar-swatch {
+      width: 3px;
+      height: 12px;
+      display: inline-block;
+    }
+
+    /* Main Workspace */
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .command-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 24px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+    .mobile-logo { display: none; align-items: center; gap: 8px; }
+    .search-box {
+      flex: 1;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      border: 1px solid var(--rule-hairline);
+      background: var(--bg-canvas);
+      padding: 0 10px;
+    }
+    .search-box input {
+      width: 100%;
+      border: none;
+      background: transparent;
+      padding: 7px 8px;
+      font: inherit;
+      color: var(--ink-primary);
+      outline: none;
+    }
+    .search-box input::placeholder { color: var(--ink-muted); }
+    .cmd-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border: 1px solid var(--rule-hairline);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--bg-hover); border-color: var(--rule-strong); }
+    .btn-primary {
+      background: var(--accent-blue);
+      border-color: var(--accent-blue);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover { background: var(--accent-blue-hover); border-color: var(--accent-blue-hover); }
+    [data-theme="dark"] .btn-primary { color: #0D0F13; }
+
+    /* View Switching */
+    [data-view="files"] .screen-preview { display: none; }
+    [data-view="preview"] .screen-files { display: none; }
+
+    .stage {
+      padding: 20px 24px 40px;
+    }
+
+    .path-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 14px;
+      border-bottom: 2px solid var(--rule-strong);
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .path-trail {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+    }
+    .path-trail a { color: var(--ink-secondary); text-decoration: none; }
+    .path-title {
+      font-family: var(--font-display);
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .path-stats {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-secondary);
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    /* Signature Ledger Table with Actor Channel Bar */
+    .ledger {
+      background: var(--bg-surface);
+      border: 1px solid var(--rule-hairline);
+    }
+    .ledger-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .ledger-table th {
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      padding: 9px 14px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+    .ledger-table td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--rule-hairline);
+      vertical-align: middle;
+    }
+    .ledger-table tbody tr:last-child td { border-bottom: none; }
+    .ledger-table tbody tr {
+      cursor: pointer;
+    }
+    .ledger-table tbody tr:hover { background: var(--bg-hover); }
+
+    /* Actor Channel Left Indicator */
+    .ledger-table tbody tr td:first-child {
+      border-left: 4px solid transparent;
+    }
+    .ledger-table tbody tr.ch-human td:first-child { border-left-color: var(--accent-blue); }
+    .ledger-table tbody tr.ch-agent td:first-child { border-left-color: var(--agent-signal); }
+    .ledger-table tbody tr.ch-conflict td:first-child { border-left-color: var(--conflict-ink); }
+    .ledger-table tbody tr.ch-conflict { background: var(--conflict-tint); }
+    .ledger-table tbody tr.ch-ignored { opacity: 0.62; }
+    .ledger-table tbody tr.ch-ignored td:first-child { border-left-color: var(--rule-hairline); }
+
+    .row-name {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .row-title { font-weight: 600; color: var(--ink-primary); }
+    .row-note {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      margin-left: 8px;
+    }
+
+    .actor-tag {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 2px 7px;
+      display: inline-block;
+      white-space: nowrap;
+    }
+    .actor-human { background: var(--accent-blue-tint); color: var(--accent-blue); }
+    .actor-agent { background: var(--agent-tint); color: var(--agent-signal); }
+
+    .state-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 7px;
+      display: inline-block;
+      white-space: nowrap;
+    }
+    .st-synced { background: var(--synced-tint); color: var(--synced-ink); }
+    .st-syncing { background: var(--syncing-tint); color: var(--syncing-ink); }
+    .st-conflict { background: var(--bg-surface); color: var(--conflict-ink); border: 1px solid var(--conflict-ink); }
+    .st-cloud { background: var(--bg-subtle); color: var(--ink-secondary); }
+    .st-ignored { background: var(--bg-subtle); color: var(--ink-muted); }
+
+    .num {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-secondary);
+      white-space: nowrap;
+    }
+
+    /* Preview Screen */
+    .alert-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 16px;
+      background: var(--conflict-tint);
+      border: 1px solid var(--conflict-ink);
+      border-left: 4px solid var(--conflict-ink);
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .alert-strip strong { color: var(--conflict-ink); font-size: 13.5px; }
+    .alert-strip p { font-size: 13px; color: var(--ink-primary); margin-top: 2px; }
+
+    .split-preview {
+      display: grid;
+      grid-template-columns: 1fr 280px;
+      gap: 16px;
+      align-items: start;
+    }
+    .doc-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--rule-hairline);
+      min-width: 0;
+      overflow: hidden;
+    }
+    .doc-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 16px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--rule-hairline);
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .tab-row { display: flex; gap: 4px; }
+    .tab-btn {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-secondary);
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      border-color: var(--rule-hairline);
+    }
+    .doc-content {
+      padding: 24px 28px 32px;
+    }
+    .doc-content h1 {
+      font-family: var(--font-display);
+      font-size: 24px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .doc-content h2 {
+      font-family: var(--font-display);
+      font-size: 17px;
+      font-weight: 700;
+      margin: 20px 0 8px;
+    }
+    .doc-content p {
+      color: var(--ink-secondary);
+      margin-bottom: 12px;
+      max-width: 66ch;
+      line-height: 1.6;
+    }
+    .code-block {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--rule-hairline);
+      border-left: 3px solid var(--accent-blue);
+      padding: 12px 14px;
+      overflow-x: auto;
+      margin: 12px 0 16px;
+    }
+    .check-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .check-list li {
+      font-size: 13.5px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .sq {
+      width: 15px;
+      height: 15px;
+      border: 1.5px solid var(--rule-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .sq.ok { background: var(--synced-ink); border-color: var(--synced-ink); color: #FFFFFF; }
+
+    .inspector {
+      background: var(--bg-surface);
+      border: 1px solid var(--rule-hairline);
+    }
+    .inspector-sec {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+    .inspector-sec:last-child { border-bottom: none; }
+    .inspector-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      margin-bottom: 10px;
+    }
+    .kv {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 7px 12px;
+      font-size: 12.5px;
+    }
+    .kv dt { color: var(--ink-muted); }
+    .kv dd { text-align: right; font-family: var(--font-mono); }
+
+    .rev-log {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .rev-entry {
+      padding-left: 10px;
+      border-left: 3px solid var(--accent-blue);
+    }
+    .rev-entry.agent { border-left-color: var(--agent-signal); }
+    .rev-meta {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      margin-bottom: 3px;
+    }
+
+    .phone-bar { display: none; }
+
+    @media (max-width: 820px) {
+      .telemetry-strip { padding: 6px 12px; font-size: 10px; gap: 8px; }
+      .telemetry-group { gap: 10px; }
+      .telemetry-hide { display: none; }
+      .shell { grid-template-columns: 1fr; }
+      .rail { display: none; }
+      .mobile-logo { display: flex; }
+      .search-box { display: none; }
+      .command-bar { padding: 10px 12px; }
+      .btn-text-hide { display: none; }
+      .btn { min-height: 40px; padding: 7px 11px; }
+      .stage { padding: 14px 12px 76px; }
+      .ledger-table thead { display: none; }
+      .ledger-table, .ledger-table tbody { display: block; width: 100%; }
+      .ledger-table tbody tr {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        border-bottom: 1px solid var(--rule-hairline);
+        padding: 11px 12px;
+      }
+      .ledger-table tbody tr td { border: none !important; padding: 0; width: auto; }
+      .ledger-table tbody tr td:first-child { width: 100%; }
+      .ledger-table tbody tr.ch-human { border-left: 4px solid var(--accent-blue); }
+      .ledger-table tbody tr.ch-agent { border-left: 4px solid var(--agent-signal); }
+      .ledger-table tbody tr.ch-conflict { border-left: 4px solid var(--conflict-ink); }
+      .ledger-table tbody tr.ch-ignored { border-left: 4px solid var(--rule-hairline); }
+      .row-note { display: block; margin-left: 0; margin-top: 2px; }
+      .col-actor { padding-left: 26px !important; }
+      .col-state { padding-left: 0 !important; }
+      .col-size, .col-updated { display: none !important; }
+      .split-preview { grid-template-columns: 1fr; }
+      .doc-content { padding: 16px; }
+      .doc-content h1 { font-size: 21px; }
+      .phone-bar {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        position: fixed;
+        bottom: 0; left: 0; right: 0;
+        background: var(--bg-surface);
+        border-top: 1px solid var(--rule-strong);
+        z-index: 50;
+      }
+      .phone-bar a {
+        display: flex; flex-direction: column; align-items: center; gap: 2px;
+        padding: 10px 4px; text-decoration: none; font-family: var(--font-mono);
+        font-size: 10.5px; color: var(--ink-muted);
+      }
+      .phone-bar a.active { color: var(--accent-blue); background: var(--accent-blue-tint); font-weight: 600; }
+    }
+    html[data-device="phone"], html[data-device="phone"] body {
+      width: 390px; max-width: 390px; overflow-x: hidden;
+    }
+    html[data-device="phone"] .phone-bar { width: 390px; right: auto; }
+  </style>
+</head>
+<body>
+  <div class="demo-bar" aria-label="Mockup preview controls">
+    <span>Index Grid</span>
+    <button id="btn-files" class="active" onclick="setView('files')">Files</button>
+    <button id="btn-preview" onclick="setView('preview')">Preview</button>
+    <button id="btn-theme" onclick="toggleTheme()">Dark</button>
+  </div>
+
+  <!-- Signature Telemetry Strip -->
+  <div class="telemetry-strip">
+    <div class="telemetry-group">
+      <span><span class="telemetry-dot"></span>HUB: SYNCED</span>
+      <span>DEVICES: 3 ONLINE</span>
+      <span>MCP AGENTS: 2 ACTIVE</span>
+    </div>
+    <div class="telemetry-group telemetry-hide">
+      <span>STORAGE: 34.2 / 100 GB</span>
+      <span>CONFLICTS: 1</span>
+    </div>
+  </div>
+
+  <div class="shell">
+    <aside class="rail">
+      <div class="rail-brand">
+        <svg width="28" height="28" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+          <path d="M24 79 L72 80 L83 56 C86 50 85 45 81 42 C85 37 84 28 77 23" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M18 71 C17 55 18 43 20 39 C21 36 24 35 24 35 C19 29 22 18 35 15 C47 12 63 14 71 19 C79 24 80 34 74 39 C78 43 79 49 77 56 L70 74 C68 77 65 77 58 76 L24 75 C19 75 18 73 18 71 Z" fill="var(--bg-canvas)" stroke="currentColor" stroke-width="4.5"/>
+          <path d="M32 52 C32 43 36 38 39 32 C41 28 44 29 46 34 C49 34 52 34 55 34 C57 29 60 28 62 32 C65 38 68 43 68 52 C68 63 59 68 50 68 C41 68 32 63 32 52 Z" fill="var(--bg-surface)" stroke="currentColor" stroke-width="4"/>
+          <circle cx="42" cy="52" r="2.8" fill="currentColor"/><circle cx="58" cy="52" r="2.8" fill="currentColor"/>
+          <path d="M46 56 L50 52.5 L54 56 Z" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+        </svg>
+        <span class="rail-brand-name">ONNO</span>
+      </div>
+
+      <ul class="rail-nav">
+        <li><a href="#" class="active" onclick="setView('files'); return false;"><span class="rail-left">Files</span><span class="rail-alert">1</span></a></li>
+        <li><a href="#" onclick="return false;"><span class="rail-left">History</span><span class="rail-index">90d</span></a></li>
+        <li><a href="#" onclick="return false;"><span class="rail-left">Trash</span><span class="rail-index">04</span></a></li>
+        <li><a href="#" onclick="return false;"><span class="rail-left">Ignored</span><span class="rail-index">12</span></a></li>
+      </ul>
+      <div class="rail-divider"></div>
+      <ul class="rail-nav">
+        <li><a href="#" onclick="return false;"><span class="rail-left">Devices &amp; Agents</span><span class="rail-index">05</span></a></li>
+        <li><a href="#" onclick="return false;"><span class="rail-left">Access Tokens</span><span class="rail-index">07</span></a></li>
+        <li><a href="#" onclick="return false;"><span class="rail-left">Settings</span></a></li>
+      </ul>
+
+      <div class="rail-legend">
+        <div style="font-weight:600; color:var(--ink-secondary); margin-bottom:2px;">CHANNEL BAR</div>
+        <div class="legend-row"><span class="bar-swatch" style="background:var(--accent-blue)"></span>Human device</div>
+        <div class="legend-row"><span class="bar-swatch" style="background:var(--agent-signal)"></span>MCP agent</div>
+        <div class="legend-row"><span class="bar-swatch" style="background:var(--conflict-ink)"></span>Conflict copy</div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="command-bar">
+        <div class="mobile-logo">
+          <svg width="24" height="24" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+            <path d="M18 71 C17 55 18 43 20 39 C21 36 24 35 24 35 C19 29 22 18 35 15 C47 12 63 14 71 19 C79 24 80 34 74 39 C78 43 79 49 77 56 L70 74 C68 77 65 77 58 76 L24 75 C19 75 18 73 18 71 Z" stroke="currentColor" stroke-width="5"/>
+            <path d="M32 52 C32 43 36 38 39 32 C41 28 44 29 46 34 C49 34 52 34 55 34 C57 29 60 28 62 32 C65 38 68 43 68 52 C68 63 59 68 50 68 C41 68 32 63 32 52 Z" stroke="currentColor" stroke-width="4.5"/>
+            <circle cx="42" cy="52" r="3" fill="currentColor"/><circle cx="58" cy="52" r="3" fill="currentColor"/>
+          </svg>
+          <span class="rail-brand-name" style="font-size:17px;">ONNO</span>
+        </div>
+
+        <div class="search-box">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" placeholder="Filter path or full-text search..." aria-label="Search files" />
+          <span class="num">/</span>
+        </div>
+
+        <div class="cmd-actions">
+          <button class="btn" type="button">+ <span class="btn-text-hide">New file</span></button>
+          <button class="btn btn-primary" type="button">Upload</button>
+        </div>
+      </header>
+
+      <main class="stage">
+        <!-- SCREEN 1: FILE LIST -->
+        <section class="screen-files">
+          <div class="path-header">
+            <div>
+              <div class="path-trail"><a href="#">/</a> <a href="#">research</a> / q4-launch</div>
+              <h1 class="path-title">q4-launch</h1>
+            </div>
+            <div class="path-stats">
+              <span>SYNC: LOCAL FOLDER</span>
+              <span>ITEMS: 7</span>
+              <span style="color:var(--conflict-ink); font-weight:600;">CONFLICTS: 1</span>
+            </div>
+          </div>
+
+          <div class="ledger">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Path / File</th>
+                  <th>Author &amp; Source</th>
+                  <th>State</th>
+                  <th>Size</th>
+                  <th>Modified</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="ch-human">
+                  <td>
+                    <div class="row-name">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                      <div><span class="row-title">notes/</span><span class="row-note">6 items</span></div>
+                    </div>
+                  </td>
+                  <td class="col-actor"><span class="actor-tag actor-human">Avi · ThinkPad</span></td>
+                  <td class="col-state"><span class="state-tag st-synced">SYNCED</span></td>
+                  <td class="col-size num">—</td>
+                  <td class="col-updated num">12m ago</td>
+                </tr>
+
+                <tr class="ch-conflict" onclick="setView('preview')">
+                  <td>
+                    <div class="row-name">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--conflict-ink)" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                      <div><span class="row-title">draft.md</span><span class="row-note">2 versions kept</span></div>
+                    </div>
+                  </td>
+                  <td class="col-actor"><span class="actor-tag actor-human">Avi · ThinkPad</span></td>
+                  <td class="col-state"><span class="state-tag st-conflict">CONFLICT</span></td>
+                  <td class="col-size num">14.2 KB</td>
+                  <td class="col-updated num">4m ago</td>
+                </tr>
+
+                <tr class="ch-agent" onclick="setView('preview')">
+                  <td>
+                    <div class="row-name">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                      <div><span class="row-title">research.md</span><span class="row-note">rev 9</span></div>
+                    </div>
+                  </td>
+                  <td class="col-actor"><span class="actor-tag actor-agent">Claude Code · MCP</span></td>
+                  <td class="col-state"><span class="state-tag st-synced">SYNCED</span></td>
+                  <td class="col-size num">28.6 KB</td>
+                  <td class="col-updated num">18m ago</td>
+                </tr>
+
+                <tr class="ch-human">
+                  <td>
+                    <div class="row-name">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                      <div><span class="row-title">architecture.svg</span><span class="row-note">source-only</span></div>
+                    </div>
+                  </td>
+                  <td class="col-actor"><span class="actor-tag actor-human">Avi · MacBook</span></td>
+                  <td class="col-state"><span class="state-tag st-synced">SYNCED</span></td>
+                  <td class="col-size num">9.4 KB</td>
+                  <td class="col-updated num">1h ago</td>
+                </tr>
+
+                <tr class="ch-agent">
+                  <td>
+                    <div class="row-name">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="1"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+                      <div><span class="row-title">benchmark-results.csv</span><span class="row-note">chunk 3/5</span></div>
+                    </div>
+                  </td>
+                  <td class="col-actor"><span class="actor-tag actor-agent">Codex · MCP</span></td>
+                  <td class="col-state"><span class="state-tag st-syncing">SYNCING 64%</span></td>
+                  <td class="col-size num">1.8 MB</td>
+                  <td class="col-updated num">Just now</td>
+                </tr>
+
+                <tr class="ch-human">
+                  <td>
+                    <div class="row-name">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                      <div><span class="row-title">demo-walkthrough.mp4</span><span class="row-note">on-demand</span></div>
+                    </div>
+                  </td>
+                  <td class="col-actor"><span class="actor-tag actor-human">Avi · ThinkPad</span></td>
+                  <td class="col-state"><span class="state-tag st-cloud">CLOUD-ONLY</span></td>
+                  <td class="col-size num">84.2 MB</td>
+                  <td class="col-updated num">Yesterday</td>
+                </tr>
+
+                <tr class="ch-ignored">
+                  <td>
+                    <div class="row-name">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                      <div><span class="row-title">node_modules/</span><span class="row-note">default ignore rule</span></div>
+                    </div>
+                  </td>
+                  <td class="col-actor"><span class="num">Local only</span></td>
+                  <td class="col-state"><span class="state-tag st-ignored">IGNORED</span></td>
+                  <td class="col-size num">—</td>
+                  <td class="col-updated num">—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- SCREEN 2: FILE PREVIEW -->
+        <section class="screen-preview">
+          <div class="path-header">
+            <div>
+              <div class="path-trail">
+                <a href="#" onclick="setView('files'); return false;">/</a>
+                <a href="#" onclick="setView('files'); return false;">research</a> /
+                <a href="#" onclick="setView('files'); return false;">q4-launch</a> / draft.md
+              </div>
+              <h1 class="path-title">draft.md</h1>
+            </div>
+            <div class="cmd-actions">
+              <button class="btn" type="button">History (14)</button>
+              <button class="btn" type="button">Download</button>
+              <button class="btn btn-primary" type="button">Edit</button>
+            </div>
+          </div>
+
+          <div class="alert-strip" role="alert">
+            <div>
+              <strong>CONFLICT DETECTED — TWO VERSIONS PRESERVED</strong>
+              <p>Offline edits from Avi (ThinkPad) and Codex (MCP) overlapped. Compare the diff or mark this revision resolved.</p>
+            </div>
+            <div class="cmd-actions">
+              <button class="btn" type="button">Compare diff</button>
+              <button class="btn btn-primary" type="button">Mark resolved</button>
+            </div>
+          </div>
+
+          <div class="split-preview">
+            <article class="doc-panel">
+              <div class="doc-bar">
+                <div class="tab-row">
+                  <button class="tab-btn active" type="button">PREVIEW</button>
+                  <button class="tab-btn" type="button">SOURCE</button>
+                  <button class="tab-btn" type="button">DIFF</button>
+                </div>
+                <span class="num">UTF-8 · MARKDOWN · 14.2 KB</span>
+              </div>
+              <div class="doc-content">
+                <h1>Q4 Launch Plan — Self-Hosted Shared Drive</h1>
+                <p>
+                  Every person and agent works from the same files without cloud lock-in. Desktop machines keep a real local sync folder by default, while cloud sandboxes connect over MCP using a short-lived folder token.
+                </p>
+                <h2>One-command device setup</h2>
+                <p>New machines exchange a 10-minute single-use code for a revocable device token and start syncing immediately:</p>
+                <pre class="code-block">onno connect https://drive.home.arpa --code 849-201-K9</pre>
+                <h2>Release readiness</h2>
+                <ul class="check-list">
+                  <li><span class="sq ok">✓</span> Claude Code → Codex → Laptop handoff verified in history</li>
+                  <li><span class="sq ok">✓</span> Offline overlapping edit preserves both copies</li>
+                  <li><span class="sq"></span> Run final WinFsp &amp; FUSE3 mount soak test</li>
+                </ul>
+              </div>
+            </article>
+
+            <aside class="inspector">
+              <div class="inspector-sec">
+                <div class="inspector-title">Metadata</div>
+                <dl class="kv">
+                  <dt>State</dt><dd><span class="state-tag st-conflict">CONFLICT</span></dd>
+                  <dt>Revision</dt><dd>REV 14</dd>
+                  <dt>Size</dt><dd>14.2 KB</dd>
+                  <dt>Retention</dt><dd>90 DAYS</dd>
+                </dl>
+              </div>
+              <div class="inspector-sec">
+                <div class="inspector-title">Revision Log</div>
+                <ul class="rev-log">
+                  <li class="rev-entry">
+                    <div class="rev-meta"><strong>REV 14</strong><span>4m ago</span></div>
+                    <span class="actor-tag actor-human">Avi · ThinkPad</span>
+                  </li>
+                  <li class="rev-entry agent">
+                    <div class="rev-meta"><strong>REV 13 · CONFLICT</strong><span>9m ago</span></div>
+                    <span class="actor-tag actor-agent">Codex · MCP</span>
+                  </li>
+                  <li class="rev-entry agent">
+                    <div class="rev-meta"><strong>REV 12</strong><span>18m ago</span></div>
+                    <span class="actor-tag actor-agent">Claude Code · MCP</span>
+                  </li>
+                </ul>
+              </div>
+            </aside>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <nav class="phone-bar" aria-label="Mobile navigation">
+    <a href="#" class="active" onclick="setView('files'); return false;">FILES</a>
+    <a href="#" onclick="setView('preview'); return false;">SEARCH</a>
+    <a href="#" onclick="return false;">DEVICES</a>
+    <a href="#" onclick="return false;">SETTINGS</a>
+  </nav>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    if (params.get('capture') === '1') document.body.classList.add('capture-mode');
+    if (params.get('theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+    if (params.get('view') === 'preview') document.documentElement.setAttribute('data-view', 'preview');
+    if (params.get('device') === 'phone') document.documentElement.setAttribute('data-device', 'phone');
+
+    function syncControls() {
+      const view = document.documentElement.getAttribute('data-view');
+      const theme = document.documentElement.getAttribute('data-theme');
+      document.getElementById('btn-files').classList.toggle('active', view === 'files');
+      document.getElementById('btn-preview').classList.toggle('active', view === 'preview');
+      document.getElementById('btn-theme').textContent = theme === 'dark' ? 'Light' : 'Dark';
+    }
+    function setView(v) { document.documentElement.setAttribute('data-view', v); syncControls(); }
+    function toggleTheme() {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      syncControls();
+    }
+    syncControls();
+  </script>
+</body>
+</html>
