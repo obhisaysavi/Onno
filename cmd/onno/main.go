@@ -65,7 +65,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runBackup(args[1:], stdout, stderr)
 	case "restore":
 		return runRestore(args[1:], stdout, stderr)
-	case "connect", "sync", "mount", "unmount", "mcp", "status", "ignored",
+	case "connect":
+		return runConnect(args[1:], stdout, stderr)
+	case "sync":
+		return runSync(args[1:], stdout, stderr)
+	case "status":
+		return runStatus(args[1:], stdout, stderr)
+	case "ignored":
+		return runIgnored(args[1:], stdout, stderr)
+	case "mount", "unmount", "mcp",
 		"upgrade", "uninstall":
 		// Verify embedded web UI is wired into the binary.
 		_ = web.DistFS
