@@ -319,10 +319,15 @@ func (s *Service) InitUpload(ctx context.Context, p *auth.Principal, req InitUpl
 		return nil, err
 	}
 
-	// Check existing idempotent session if idempotency_key was provided.
+	tokenID := ""
+	if p.Token != nil {
+		tokenID = p.Token.ID
+	}
+
+	// Check existing idempotent session scoped to (user_id, token_id, target_path_ci, idempotency_key).
 	now := s.now().UTC()
 	if req.IdempotencyKey != "" {
-		if existing, err := s.store.GetUploadSessionByIdempotencyKey(ctx, p.User.ID, req.IdempotencyKey); err == nil {
+		if existing, err := s.store.GetUploadSessionByIdempotencyKey(ctx, p.User.ID, tokenID, pathCI, req.IdempotencyKey); err == nil {
 			if now.Before(existing.ExpiresAt) {
 				numChunks := expectedChunkCount(existing.TotalSize)
 				missing := make([]int, 0, numChunks)
@@ -387,10 +392,6 @@ func (s *Service) InitUpload(ctx context.Context, p *auth.Principal, req InitUpl
 		missing = append(missing, i)
 	}
 
-	tokenID := ""
-	if p.Token != nil {
-		tokenID = p.Token.ID
-	}
 	sess := store.UploadSession{
 		ID:                uuid.NewString(),
 		UserID:            p.User.ID,

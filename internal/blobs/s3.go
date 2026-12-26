@@ -274,8 +274,22 @@ func (s *S3Store) GetChunk(ctx context.Context, hashHex string) (io.ReadCloser, 
 		return s.streamUnbufferedFromS3(ctx, norm, n)
 	}
 
-	// No local cache configured: verify SHA-256 while streaming.
-	return newVerifyingReadCloser(resp.Body, norm), resp.ContentLength, nil
+	// No local cache configured: verify the single <= 4 MiB chunk before returning any bytes
+	// so callers (including io.CopyN / http.ServeContent) can never observe corrupted data.
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxChunkSize+1))
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(data) > MaxChunkSize {
+		return nil, 0, ErrChunkTooLarge
+	}
+	sum := sha256.Sum256(data)
+	gotHash := hex.EncodeToString(sum[:])
+	if gotHash != norm {
+		return nil, 0, fmt.Errorf("%w: expected %s, got %s", ErrChecksumMismatch, norm, gotHash)
+	}
+	return io.NopCloser(bytes.NewReader(data)), int64(len(data)), nil
 }
 
 func (s *S3Store) streamUnbufferedFromS3(ctx context.Context, norm string, _ int64) (io.ReadCloser, int64, error) {

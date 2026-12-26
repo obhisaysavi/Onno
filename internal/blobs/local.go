@@ -159,7 +159,7 @@ func (l *LocalStore) PutChunk(ctx context.Context, expectedHash string, r io.Rea
 	return n, nil
 }
 
-// GetChunk opens a chunk for streaming read and verifies its SHA-256 digest on read.
+// GetChunk opens a chunk for streaming read, verifying its SHA-256 digest before returning any bytes.
 func (l *LocalStore) GetChunk(_ context.Context, hashHex string) (io.ReadCloser, int64, error) {
 	norm, err := NormalizeHash(hashHex)
 	if err != nil {
@@ -175,6 +175,23 @@ func (l *LocalStore) GetChunk(_ context.Context, hashHex string) (io.ReadCloser,
 	}
 	info, err := f.Stat()
 	if err != nil {
+		_ = f.Close()
+		return nil, 0, err
+	}
+
+	// Stream-verify SHA-256 before returning any bytes so callers (including io.CopyN / http.ServeContent)
+	// can never observe corrupted data even on exact-length or Range reads.
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		_ = f.Close()
+		return nil, 0, err
+	}
+	gotHash := hex.EncodeToString(h.Sum(nil))
+	if gotHash != norm {
+		_ = f.Close()
+		return nil, 0, fmt.Errorf("%w: expected %s, got %s", ErrChecksumMismatch, norm, gotHash)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		_ = f.Close()
 		return nil, 0, err
 	}

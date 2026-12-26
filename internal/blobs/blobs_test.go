@@ -99,21 +99,18 @@ func TestLocalStorePutGetCorruptionAndReserve(t *testing.T) {
 		t.Fatalf("expected ErrChunkTooLarge, got %v", err)
 	}
 
-	// Corrupt blob on disk -> GetChunk detects corruption on read!
+	// Corrupt blob on disk -> GetChunk detects corruption immediately before returning any bytes!
 	p := ls.ChunkPath(hash)
 	corrupted := append([]byte(nil), payload...)
 	corrupted[0] ^= 0xFF
 	if err := os.WriteFile(p, corrupted, 0o600); err != nil {
 		t.Fatalf("corrupt file: %v", err)
 	}
-	rc2, _, err := ls.GetChunk(ctx, hash)
-	if err != nil {
-		t.Fatalf("GetChunk open corrupted: %v", err)
-	}
-	_, readErr := io.ReadAll(rc2)
-	_ = rc2.Close()
-	if !errors.Is(readErr, ErrChecksumMismatch) {
-		t.Fatalf("expected ErrChecksumMismatch reading corrupted blob, got %v", readErr)
+	if rc2, _, err := ls.GetChunk(ctx, hash); !errors.Is(err, ErrChecksumMismatch) {
+		if rc2 != nil {
+			_ = rc2.Close()
+		}
+		t.Fatalf("expected ErrChecksumMismatch reading corrupted blob, got %v", err)
 	}
 
 	// Disk safety reserve guard triggers ErrInsufficientStorage (5% of 100 GiB = 5 GiB).

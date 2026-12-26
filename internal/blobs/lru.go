@@ -131,6 +131,22 @@ func (c *LRUCache) Get(hashHex string) (io.ReadCloser, int64, bool) {
 		c.Delete(hashHex)
 		return nil, 0, false
 	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		_ = f.Close()
+		c.Delete(hashHex)
+		return nil, 0, false
+	}
+	if hex.EncodeToString(h.Sum(nil)) != hashHex {
+		_ = f.Close()
+		c.Delete(hashHex)
+		return nil, 0, false
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		_ = f.Close()
+		c.Delete(hashHex)
+		return nil, 0, false
+	}
 	return newVerifyingReadCloser(f, hashHex), info.Size(), true
 }
 

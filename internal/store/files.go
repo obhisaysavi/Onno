@@ -627,16 +627,16 @@ func (s *Store) GetUploadSession(ctx context.Context, id string) (*UploadSession
 	return scanUploadSession(row)
 }
 
-// GetUploadSessionByIdempotencyKey fetches an upload session by (userID, idempotencyKey).
-func (s *Store) GetUploadSessionByIdempotencyKey(ctx context.Context, userID, key string) (*UploadSession, error) {
+// GetUploadSessionByIdempotencyKey fetches an upload session scoped to (userID, tokenID, targetPathCI, key).
+func (s *Store) GetUploadSessionByIdempotencyKey(ctx context.Context, userID, tokenID, targetPathCI, key string) (*UploadSession, error) {
 	row := s.reader.QueryRowContext(ctx, `
 		SELECT id, user_id, token_id, entry_id, target_path, total_size, client_mode,
 		       expected_revision, create_only, force_conflict_copy, executable,
 		       idempotency_key, chunk_hashes_json, uploaded_chunks_json, expires_at,
 		       committed_rev_id, committed_entry_id, created_at
 		FROM upload_sessions
-		WHERE user_id = ? AND idempotency_key = ?
-		ORDER BY created_at DESC LIMIT 1`, userID, key)
+		WHERE user_id = ? AND token_id = ? AND LOWER(target_path) = ? AND idempotency_key = ?
+		ORDER BY created_at DESC LIMIT 1`, userID, tokenID, targetPathCI, key)
 	return scanUploadSession(row)
 }
 
