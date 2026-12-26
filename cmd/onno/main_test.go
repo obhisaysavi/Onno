@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/onno-drive/onno/internal/auth"
+	"github.com/onno-drive/onno/internal/store"
 	"github.com/onno-drive/onno/web"
 )
 
@@ -43,6 +46,49 @@ func TestCLIHelpAndVersion(t *testing.T) {
 	})
 }
 
+func TestCLIAdminResetPassword(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	dbPath := filepath.Join(dataDir, "onno.db")
+
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	svc := auth.NewService(st, auth.Options{MaxConcurrentHashes: 2})
+	setupCode, _, err := svc.InitSetupCode(ctx)
+	if err != nil {
+		t.Fatalf("InitSetupCode: %v", err)
+	}
+	_, sess, err := svc.SetupAdmin(ctx, setupCode, "admin", "InitialPassword!123", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("SetupAdmin: %v", err)
+	}
+	_ = st.Close()
+
+	var out, errOut bytes.Buffer
+	code := run([]string{"admin", "reset-password", "--data-dir", dataDir, "--password", "RecoveredPassword!456"}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got %d (stderr=%q)", code, errOut.String())
+	}
+
+	st2, err := store.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer func() { _ = st2.Close() }()
+	svc2 := auth.NewService(st2, auth.Options{MaxConcurrentHashes: 2})
+
+	// Old session must be invalidated.
+	if _, err := svc2.AuthenticateSession(ctx, sess.RawToken); err == nil {
+		t.Fatalf("expected old session to be revoked after CLI password reset")
+	}
+	// New password must work.
+	if _, _, err := svc2.Login(ctx, "admin", "RecoveredPassword!456", "127.0.0.1"); err != nil {
+		t.Fatalf("expected login with recovered password to succeed: %v", err)
+	}
+}
+
 func TestEmbeddedWebDistContainsIndexHTML(t *testing.T) {
 	data, err := fs.ReadFile(web.DistFS, "dist/index.html")
 	if err != nil {
@@ -65,6 +111,19 @@ func TestOpenAPIContractValidBase(t *testing.T) {
 		"title: Onno Hub HTTP API",
 		"name: Apache-2.0",
 		"/health:",
+		"/setup:",
+		"/auth/login:",
+		"/auth/logout:",
+		"/auth/change-password:",
+		"/invites:",
+		"/invites/accept:",
+		"/connect-codes:",
+		"/connect-codes/exchange:",
+		"/tokens:",
+		"/tokens/{id}:",
+		"/admin/settings:",
+		"/admin/users:",
+		"/audit:",
 		"ErrorResponse:",
 	}
 	for _, needle := range required {

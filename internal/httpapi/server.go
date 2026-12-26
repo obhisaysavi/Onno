@@ -1,0 +1,236 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/onno-drive/onno/internal/auth"
+	"github.com/onno-drive/onno/internal/store"
+	"github.com/onno-drive/onno/web"
+)
+
+// ServerConfig configures the HTTP API & embedded Web UI server.
+type ServerConfig struct {
+	Version           string
+	ListenAddr        string
+	DataDir           string
+	Domain            string
+	BehindProxy       bool
+	TrustedProxies    []string
+	AllowInsecureHTTP bool
+	Logger            *slog.Logger
+	Clock             func() time.Time
+}
+
+// Server serves the /api/v1 REST API and the embedded React Web UI.
+type Server struct {
+	cfg            ServerConfig
+	store          *store.Store
+	auth           *auth.Service
+	limiter        *TokenRateLimiter
+	trustedProxies []netip.Prefix
+	behindProxy    bool
+	tlsMode        TLSMode
+	logger         *slog.Logger
+	handler        http.Handler
+}
+
+// NewServer constructs a configured Server ready to serve requests or be tested via httptest.
+func NewServer(st *store.Store, authSvc *auth.Service, cfg ServerConfig) (*Server, error) {
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	if cfg.Version == "" {
+		cfg.Version = "0.1.0-dev"
+	}
+	if cfg.ListenAddr == "" {
+		cfg.ListenAddr = "127.0.0.1:8080"
+	}
+
+	trusted, err := ParseTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
+	mode, err := ResolveTLSMode(TLSConfig{
+		ListenAddr:        cfg.ListenAddr,
+		DataDir:           cfg.DataDir,
+		Domain:            cfg.Domain,
+		BehindProxy:       cfg.BehindProxy,
+		TrustedProxies:    cfg.TrustedProxies,
+		AllowInsecureHTTP: cfg.AllowInsecureHTTP,
+		Now:               cfg.Clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	settings := store.DefaultHubSettings()
+	if meta, err := st.GetHubMeta(context.Background()); err == nil {
+		settings = meta.Settings
+	}
+
+	s := &Server{
+		cfg:            cfg,
+		store:          st,
+		auth:           authSvc,
+		limiter:        NewTokenRateLimiter(settings.AgentReadsPerMin, settings.AgentWritesPerMin, cfg.Clock),
+		trustedProxies: trusted,
+		behindProxy:    cfg.BehindProxy,
+		tlsMode:        mode,
+		logger:         cfg.Logger,
+	}
+	s.handler = s.buildHandler()
+	return s, nil
+}
+
+// Handler returns the root http.Handler (useful for httptest).
+func (s *Server) Handler() http.Handler { return s.handler }
+
+// TLSMode returns the resolved TLS mode.
+func (s *Server) TLSMode() TLSMode { return s.tlsMode }
+
+// RateLimiter returns the per-token rate limiter.
+func (s *Server) RateLimiter() *TokenRateLimiter { return s.limiter }
+
+func (s *Server) buildHandler() http.Handler {
+	mux := http.NewServeMux()
+
+	// Public & Auth endpoints
+	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
+	mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
+	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/v1/auth/logout", s.requireAuth(s.handleLogout))
+	mux.HandleFunc("POST /api/v1/auth/change-password", s.requireAuth(s.handleChangePassword))
+
+	// Invites
+	mux.HandleFunc("POST /api/v1/invites", s.requireAdmin(s.handleCreateInvite))
+	mux.HandleFunc("POST /api/v1/invites/accept", s.handleAcceptInvite)
+
+	// Connect codes
+	mux.HandleFunc("POST /api/v1/connect-codes", s.requireSession(s.handleCreateConnectCode))
+	mux.HandleFunc("POST /api/v1/connect-codes/exchange", s.handleExchangeConnectCode)
+
+	// Tokens & Device selective sync folders
+	mux.HandleFunc("GET /api/v1/tokens", s.requireAuth(s.handleListTokens))
+	mux.HandleFunc("POST /api/v1/tokens", s.requireSession(s.handleCreateToken))
+	mux.HandleFunc("DELETE /api/v1/tokens/{id}", s.requireSession(s.handleRevokeToken))
+	mux.HandleFunc("GET /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleGetDeviceSyncFolders))
+	mux.HandleFunc("PUT /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleSetDeviceSyncFolders))
+
+	// Admin endpoints
+	mux.HandleFunc("GET /api/v1/admin/settings", s.requireAdmin(s.handleGetSettings))
+	mux.HandleFunc("PATCH /api/v1/admin/settings", s.requireAdmin(s.handleUpdateSettings))
+	mux.HandleFunc("GET /api/v1/admin/users", s.requireAdmin(s.handleListUsers))
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/disable", s.requireAdmin(s.handleDisableUser))
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-password", s.requireAdmin(s.handleResetUserPassword))
+	mux.HandleFunc("PUT /api/v1/admin/users/{id}/grants", s.requireAdmin(s.handleSetUserGrants))
+	mux.HandleFunc("GET /api/v1/audit", s.requireAdmin(s.handleListAudit))
+
+	// Fallback: JSON 404 for unknown /api/* paths; embedded Web UI SPA otherwise.
+	distSub, _ := fs.Sub(web.DistFS, "dist")
+	fileServer := http.FileServer(http.FS(distSub))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			writeError(w, http.StatusNotFound, "not_found", "API endpoint not found", nil)
+			return
+		}
+		// Serve static asset if present, otherwise SPA index.html.
+		rel := strings.TrimPrefix(r.URL.Path, "/")
+		if rel != "" {
+			if f, err := distSub.Open(rel); err == nil {
+				_ = f.Close()
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		indexBytes, err := fs.ReadFile(distSub, "index.html")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(indexBytes)
+	})
+
+	return s.loggingMiddleware(mux)
+}
+
+// Run starts the HTTP/HTTPS server according to the configured TLS mode and blocks until ctx is canceled.
+func (s *Server) Run(ctx context.Context) error {
+	httpSrv := &http.Server{
+		Addr:              s.cfg.ListenAddr,
+		Handler:           s.handler,
+		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+
+	switch s.tlsMode {
+	case TLSModeAuto:
+		acmeDir := filepath.Join(s.cfg.DataDir, "certs", "acme")
+		tlsCfg, _, err := BuildAutoTLSConfig(s.cfg.Domain, acmeDir)
+		if err != nil {
+			return err
+		}
+		httpSrv.TLSConfig = tlsCfg
+		s.logger.Info("starting hub with auto-TLS", "addr", s.cfg.ListenAddr, "domain", s.cfg.Domain)
+		go func() {
+			errCh <- httpSrv.ListenAndServeTLS("", "")
+		}()
+	case TLSModeSelfSigned:
+		certDir := filepath.Join(s.cfg.DataDir, "certs")
+		tlsCert, fp, err := EnsureSelfSignedCert(certDir, s.cfg.Clock)
+		if err != nil {
+			return err
+		}
+		httpSrv.TLSConfig = &tls.Config{
+			MinVersion:   tls.VersionTLS12,
+			Certificates: []tls.Certificate{tlsCert},
+		}
+		s.logger.Info("starting hub with self-signed TLS (browsers/phones will show a certificate warning; use --domain or Tailscale for trusted HTTPS)",
+			"addr", s.cfg.ListenAddr,
+			"pubkey_sha256", fp,
+		)
+		go func() {
+			errCh <- httpSrv.ListenAndServeTLS("", "")
+		}()
+	case TLSModeProxy:
+		s.logger.Info("starting hub behind reverse proxy", "addr", s.cfg.ListenAddr)
+		go func() {
+			errCh <- httpSrv.ListenAndServe()
+		}()
+	case TLSModeInsecure:
+		if err := ValidatePlaintextAllowed(s.cfg.ListenAddr, s.cfg.AllowInsecureHTTP); err != nil {
+			return err
+		}
+		s.logger.Warn("WARNING: starting hub in INSECURE plaintext HTTP mode (--allow-insecure-http)", "addr", s.cfg.ListenAddr)
+		go func() {
+			errCh <- httpSrv.ListenAndServe()
+		}()
+	default:
+		return fmt.Errorf("unsupported TLS mode %q", s.tlsMode)
+	}
+
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return httpSrv.Shutdown(shutdownCtx)
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
