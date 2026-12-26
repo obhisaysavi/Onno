@@ -14,6 +14,7 @@ lint:
 	cd web && npm run lint && npm run typecheck
 
 check-licenses:
+	node --test scripts/check-licenses.test.mjs
 	node scripts/check-licenses.mjs
 
 ci: lint test check-licenses build

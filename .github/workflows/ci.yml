@@ -55,8 +55,14 @@ jobs:
       - name: Build static binary (CGO_ENABLED=0)
         shell: bash
         run: |
-          CGO_ENABLED=0 go build -o bin/onno ./cmd/onno
-          ./bin/onno --version
+          EXE=$(go env GOEXE)
+          CGO_ENABLED=0 go build -o "bin/onno${EXE}" ./cmd/onno
+          "./bin/onno${EXE}" --version
+      - name: Licence check & self-test
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          node --test scripts/check-licenses.test.mjs
+          node scripts/check-licenses.mjs
       - name: Run golangci-lint
         if: matrix.os == 'ubuntu-latest'
         uses: golangci/golangci-lint-action@v7
