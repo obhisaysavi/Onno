@@ -12,7 +12,7 @@ paths:
   /health:
     get:
       operationId: getHealth
-      summary: Hub health status and disk headroom
+      summary: Hub health status, instance ID, setup state, and TLS mode
       responses:
         "200":
           description: Hub is healthy
@@ -20,22 +20,371 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+  /setup:
+    post:
+      operationId: setupAdmin
+      summary: Complete first-run hub setup using the one-time setup code printed to stdout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setup_code, username, password]
+              properties:
+                setup_code: { type: string }
+                username: { type: string }
+                password: { type: string, minLength: 12 }
+      responses:
+        "201":
+          description: Admin account created and web session established
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /auth/login:
+    post:
+      operationId: login
+      summary: Authenticate with username and password to obtain a web session cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: Login succeeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "401":
+          $ref: "#/components/responses/Error"
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Revoke current web session
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: Logged out
+  /auth/change-password:
+    post:
+      operationId: changePassword
+      summary: Change current user password and invalidate all other active web sessions
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string }
+                new_password: { type: string, minLength: 12 }
+      responses:
+        "200":
+          description: Password changed
+        "401":
+          $ref: "#/components/responses/Error"
+  /invites:
+    post:
+      operationId: createInvite
+      summary: Create a single-use 7-day member invite link (admin only)
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username_hint: { type: string }
+                grants:
+                  type: array
+                  items: { $ref: "#/components/schemas/FolderGrant" }
+      responses:
+        "201":
+          description: Invite created
+        "403":
+          $ref: "#/components/responses/Error"
+  /invites/accept:
+    post:
+      operationId: acceptInvite
+      summary: Consume a 7-day member invite and create a member account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, username, password]
+              properties:
+                token: { type: string }
+                username: { type: string }
+                password: { type: string, minLength: 12 }
+      responses:
+        "201":
+          description: Member account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+  /connect-codes:
+    post:
+      operationId: createConnectCode
+      summary: Create a single-use 10-minute device connect code
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_name]
+              properties:
+                device_name: { type: string }
+                grants:
+                  type: array
+                  items: { $ref: "#/components/schemas/FolderGrant" }
+      responses:
+        "201":
+          description: Connect code created
+  /connect-codes/exchange:
+    post:
+      operationId: exchangeConnectCode
+      summary: Exchange a 10-minute connect code for a device bearer token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "200":
+          description: Device bearer token issued once
+        "400":
+          $ref: "#/components/responses/Error"
+  /tokens:
+    get:
+      operationId: listTokens
+      summary: List scoped bearer tokens
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Token list
+    post:
+      operationId: createToken
+      summary: Create a scoped opaque bearer token (returned once)
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token_type, grants]
+              properties:
+                label: { type: string }
+                token_type: { type: string, enum: [device, agent, api] }
+                actor_type: { type: string, enum: [person, agent] }
+                actor_name: { type: string }
+                device_name: { type: string }
+                grants:
+                  type: array
+                  items: { $ref: "#/components/schemas/FolderGrant" }
+                expires_in_seconds: { type: integer, format: int64 }
+                never_expires: { type: boolean }
+      responses:
+        "201":
+          description: Token created
+  /tokens/{id}:
+    delete:
+      operationId: revokeToken
+      summary: Immediately revoke a bearer token
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Token revoked
+  /devices/{id}/sync-folders:
+    get:
+      operationId: getDeviceSyncFolders
+      summary: Get per-device selective sync folder allowlist
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Folder list
+    put:
+      operationId: setDeviceSyncFolders
+      summary: Replace per-device selective sync folder allowlist
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Updated folder list
+  /admin/settings:
+    get:
+      operationId: getAdminSettings
+      summary: Get hub settings (admin only)
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Hub settings
+    patch:
+      operationId: updateAdminSettings
+      summary: Update hub settings (admin only)
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Updated hub settings
+  /admin/users:
+    get:
+      operationId: listUsers
+      summary: List all users and their folder grants (admin only)
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: User list
+  /admin/users/{id}/disable:
+    post:
+      operationId: disableUser
+      summary: Enable or disable a user account (admin only)
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: User updated
+  /admin/users/{id}/reset-password:
+    post:
+      operationId: resetUserPassword
+      summary: Reset a user password and invalidate their sessions (admin only)
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Password reset
+  /admin/users/{id}/grants:
+    put:
+      operationId: setUserGrants
+      summary: Replace a member's folder grants (admin only)
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Grants updated
+  /audit:
+    get:
+      operationId: listAudit
+      summary: List append-only security and admin audit events (admin only)
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, maximum: 100 }
+      responses:
+        "200":
+          description: Paginated audit entries
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: onno_session
+  responses:
+    Error:
+      description: Error response
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
   schemas:
     HealthResponse:
       type: object
       required:
         - status
         - version
+        - instance_id
+        - setup_required
+        - tls_mode
       properties:
         status:
           type: string
           enum: [ok, degraded]
         version:
           type: string
-        disk_free_bytes:
-          type: integer
-          format: int64
+        instance_id:
+          type: string
+        setup_required:
+          type: boolean
+        tls_mode:
+          type: string
+          enum: [self-signed, auto-tls, behind-proxy, insecure-http]
+        insecure_http_warning:
+          type: boolean
+    FolderGrant:
+      type: object
+      required: [path_prefix, mode]
+      properties:
+        path_prefix: { type: string }
+        mode: { type: string, enum: [read, write] }
+    AuthSessionResponse:
+      type: object
+      required: [user, csrf_token]
+      properties:
+        user:
+          type: object
+          properties:
+            id: { type: string }
+            username: { type: string }
+            role: { type: string, enum: [admin, member] }
+        csrf_token: { type: string }
     ErrorResponse:
       type: object
       required:

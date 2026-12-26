@@ -2,10 +2,22 @@
 package main
 
 import (
+	"bufio"
+	"context"
+	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 
+	"github.com/onno-drive/onno/internal/auth"
+	"github.com/onno-drive/onno/internal/httpapi"
+	"github.com/onno-drive/onno/internal/store"
 	"github.com/onno-drive/onno/web"
 )
 
@@ -26,9 +38,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "-v", "--version", "version":
 		_, _ = fmt.Fprintf(stdout, "onno %s\n", Version)
 		return 0
-	case "hub", "connect", "sync", "mount", "unmount", "mcp", "status", "ignored",
+	case "hub":
+		return runHub(args[1:], stdout, stderr)
+	case "admin":
+		return runAdmin(args[1:], stdout, stderr)
+	case "connect", "sync", "mount", "unmount", "mcp", "status", "ignored",
 		"resolve", "ls", "get", "put", "mv", "rm", "search", "history", "restore-file",
-		"backup", "restore", "admin", "upgrade", "uninstall":
+		"backup", "restore", "upgrade", "uninstall":
 		// Verify embedded web UI is wired into the binary.
 		_ = web.DistFS
 		_, _ = fmt.Fprintf(stderr, "onno %s: not yet implemented\n", args[0])
@@ -38,6 +54,153 @@ func run(args []string, stdout, stderr io.Writer) int {
 		printHelp(stderr)
 		return 1
 	}
+}
+
+func defaultDataDir() string {
+	if env := strings.TrimSpace(os.Getenv("ONNO_DATA_DIR")); env != "" {
+		return env
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ".onno"
+	}
+	return filepath.Join(home, ".onno")
+}
+
+func defaultMaxConcurrentHashes() int {
+	if raw := strings.TrimSpace(os.Getenv("ONNO_MAX_CONCURRENT_HASHES")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			return n
+		}
+	}
+	return auth.DefaultMaxHashConns
+}
+
+func runHub(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("hub", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	listen := fs.String("listen", "127.0.0.1:8443", "address to listen on (host:port)")
+	dataDir := fs.String("data-dir", defaultDataDir(), "hub data directory")
+	domain := fs.String("domain", "", "public domain name for automatic Let's Encrypt HTTPS")
+	behindProxy := fs.Bool("behind-proxy", false, "run HTTP behind a trusted reverse proxy")
+	trustedProxies := fs.String("trusted-proxies", "127.0.0.1/32,::1/128", "comma-separated CIDRs/IPs trusted for X-Forwarded-* headers")
+	allowInsecure := fs.Bool("allow-insecure-http", false, "allow plaintext HTTP on non-loopback interfaces (NOT recommended)")
+	maxHashes := fs.Int("max-concurrent-hashes", defaultMaxConcurrentHashes(), "maximum concurrent Argon2id password hashes")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	dbPath := filepath.Join(*dataDir, "onno.db")
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "onno hub: open store: %v\n", err)
+		return 1
+	}
+	defer func() { _ = st.Close() }()
+
+	authSvc := auth.NewService(st, auth.Options{
+		MaxConcurrentHashes: *maxHashes,
+		Logger:              logger,
+	})
+
+	if code, needed, err := authSvc.InitSetupCode(ctx); err != nil {
+		_, _ = fmt.Fprintf(stderr, "onno hub: init setup code: %v\n", err)
+		return 1
+	} else if needed {
+		_, _ = fmt.Fprintf(stdout, "Onno initial setup required. One-time setup code: %s\n", code)
+	}
+
+	srv, err := httpapi.NewServer(st, authSvc, httpapi.ServerConfig{
+		Version:           Version,
+		ListenAddr:        *listen,
+		DataDir:           *dataDir,
+		Domain:            *domain,
+		BehindProxy:       *behindProxy,
+		TrustedProxies:    []string{*trustedProxies},
+		AllowInsecureHTTP: *allowInsecure,
+		Logger:            logger,
+	})
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "onno hub: configure server: %v\n", err)
+		return 1
+	}
+
+	if err := srv.Run(ctx); err != nil {
+		_, _ = fmt.Fprintf(stderr, "onno hub: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runAdmin(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "reset-password" {
+		_, _ = fmt.Fprintln(stderr, "Usage: onno admin reset-password [--data-dir <dir>] [--username <user>] [--password <new-password>]")
+		return 2
+	}
+
+	fs := flag.NewFlagSet("admin reset-password", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	dataDir := fs.String("data-dir", defaultDataDir(), "hub data directory")
+	username := fs.String("username", "", "username to reset (defaults to primary admin)")
+	password := fs.String("password", "", "new password (min 12 chars; if omitted, reads one line from stdin)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+
+	newPassword := *password
+	if newPassword == "" {
+		_, _ = fmt.Fprint(stdout, "Enter new password (min 12 characters): ")
+		reader := bufio.NewReader(os.Stdin)
+		line, err := reader.ReadString('\n')
+		if err != nil && line == "" {
+			_, _ = fmt.Fprintf(stderr, "onno admin reset-password: read password: %v\n", err)
+			return 1
+		}
+		newPassword = strings.TrimRight(line, "\r\n")
+	}
+
+	if err := auth.ValidatePassword(newPassword); err != nil {
+		_, _ = fmt.Fprintf(stderr, "onno admin reset-password: %v\n", err)
+		return 1
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(*dataDir, "onno.db"))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "onno admin reset-password: open store: %v\n", err)
+		return 1
+	}
+	defer func() { _ = st.Close() }()
+
+	var user *store.User
+	if strings.TrimSpace(*username) != "" {
+		user, err = st.GetUserByUsername(ctx, strings.TrimSpace(*username))
+	} else {
+		user, err = st.GetFirstAdmin(ctx)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "onno admin reset-password: user not found: %v\n", err)
+		return 1
+	}
+
+	authSvc := auth.NewService(st, auth.Options{
+		MaxConcurrentHashes: defaultMaxConcurrentHashes(),
+	})
+	if err := authSvc.AdminResetPassword(ctx, nil, user.ID, newPassword, "127.0.0.1"); err != nil {
+		_, _ = fmt.Fprintf(stderr, "onno admin reset-password: %v\n", err)
+		return 1
+	}
+
+	_, _ = fmt.Fprintf(stdout, "Password reset for user %q; all active web sessions invalidated.\n", user.Username)
+	return 0
 }
 
 func printHelp(w io.Writer) {
