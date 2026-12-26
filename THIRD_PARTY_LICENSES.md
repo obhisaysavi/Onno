@@ -1,0 +1,17 @@
+# Third-Party Licences
+
+Onno is licensed under **Apache-2.0**. All runtime and build dependencies must be Apache-2.0 compatible (MIT, ISC, BSD, Apache-2.0, MPL-2.0 where permitted, SIL OFL 1.1 for fonts). Zero GPL/AGPL dependencies are permitted, with the sole documented exception of **WinFsp** on Windows used under its FLOSS exception for `onno mount`.
+
+## Frontend Dependencies (`web/package.json`)
+- `react` — MIT
+- `react-dom` — MIT
+- `lucide-react` — ISC
+- `vite`, `@vitejs/plugin-react` — MIT
+- `typescript` — Apache-2.0
+- `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks` — MIT
+- `@playwright/test` — Apache-2.0
+- `@axe-core/playwright` — MPL-2.0 (dev/test only)
+
+## Brand Assets & Typography
+- Onno Cat-in-Toast SVG logo & custom empty-state SVGs — Original Onno artwork (Apache-2.0)
+- `Fraunces`, `Plus Jakarta Sans`, `JetBrains Mono` (to be self-hosted in `T-09`) — SIL OFL 1.1
