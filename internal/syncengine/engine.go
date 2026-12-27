@@ -1441,31 +1441,28 @@ func (e *Engine) scanAndPushLocalLocked(ctx context.Context) error {
 	return nil
 }
 
-// propagateDeletedDirsLocked deletes locally-removed directories deepest-first ONLY when they are
-// empty on the hub. If another device or agent concurrently created/edited a child inside the folder,
-// the folder is kept alive and a full rescan is scheduled so remote children are never silently wiped.
+// propagateDeletedDirsLocked deletes locally-removed directories deepest-first using the hub's
+// atomic transactional if_empty check. If another device or agent concurrently created/edited a child
+// inside the folder, the hub rejects the delete with 409 Conflict inside a single SQLite write
+// transaction, keeping the folder alive and scheduling a full rescan so no child is ever wiped.
 func (e *Engine) propagateDeletedDirsLocked(ctx context.Context, deletedDirs []string, trackedByPath map[string]SyncedEntry) error {
 	sort.Slice(deletedDirs, func(i, j int) bool { return len(deletedDirs[i]) > len(deletedDirs[j]) })
 	for _, p := range deletedDirs {
 		se := trackedByPath[p]
-		children, err := e.client.ListEntries(ctx, p)
+		err := e.client.Delete(ctx, drive.DeleteRequest{
+			EntryID: se.EntryID,
+			Path:    p,
+			IfEmpty: true,
+		})
 		if err != nil {
 			var apiErr *APIError
-			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-				_ = e.state.DeleteEntry(ctx, p)
+			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict {
+				// Hub atomically rejected delete because directory is not empty:
+				// keep folder alive and pull concurrent remote children on next rescan.
+				_ = e.state.SetMeta(ctx, "needs_full_rescan", "1")
 				continue
 			}
-			return err
-		}
-		if len(children) > 0 {
-			// Concurrent remote child exists: keep folder alive and pull children on next rescan.
-			_ = e.state.SetMeta(ctx, "needs_full_rescan", "1")
-			continue
-		}
-		err = e.client.Delete(ctx, drive.DeleteRequest{EntryID: se.EntryID, Path: p})
-		if err != nil {
-			var apiErr *APIError
-			if !errors.As(err, &apiErr) || (apiErr.StatusCode != http.StatusNotFound && apiErr.StatusCode != http.StatusConflict) {
+			if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
 				return err
 			}
 		}

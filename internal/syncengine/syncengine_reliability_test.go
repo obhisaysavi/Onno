@@ -3,6 +3,8 @@ package syncengine
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -284,3 +286,114 @@ func TestReproF4_MidFlightLocalEditNotOverwrittenByConflictDownload(t *testing.T
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestF4_MidFlightEditDuringThreeWayMergeConvergesWithAllEdits verifies F-4 end-to-end on the
+// 3-way auto-merge path: Device A's edit is merged on the hub while Device B edits again mid-upload.
+// After further sync cycles, EVERY edit (A's edit, B's first edit, and B's mid-flight edit) MUST
+// survive on Device A, Device B, and the hub.
+func TestF4_MidFlightEditDuringThreeWayMergeConvergesWithAllEdits(t *testing.T) {
+	hub := newTestHub(t, false)
+	engA, cfgA := hub.connectDevice("f4m-a", nil)
+	engB, cfgB := hub.connectDevice("f4m-b", nil)
+	ctx := context.Background()
+
+	var baseLines []string
+	for i := 1; i <= 20; i++ {
+		baseLines = append(baseLines, fmt.Sprintf("line-%02d: initial", i))
+	}
+	baseText := strings.Join(baseLines, "\n") + "\n"
+
+	pA := filepath.Join(cfgA.SyncDir, "notes.txt")
+	pB := filepath.Join(cfgB.SyncDir, "notes.txt")
+
+	if err := os.WriteFile(pA, []byte(baseText), 0o644); err != nil {
+		t.Fatalf("write base: %v", err)
+	}
+	if err := engA.SyncOnce(ctx); err != nil {
+		t.Fatalf("sync A base: %v", err)
+	}
+	if err := engB.SyncOnce(ctx); err != nil {
+		t.Fatalf("sync B base: %v", err)
+	}
+
+	// Device A edits line 2 and pushes to hub (rev 2).
+	editA := append([]string(nil), baseLines...)
+	editA[1] = "line-02: A-edit"
+	if err := os.WriteFile(pA, []byte(strings.Join(editA, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("write A: %v", err)
+	}
+	if err := engA.SyncOnce(ctx); err != nil {
+		t.Fatalf("sync A rev2: %v", err)
+	}
+
+	// Device B edits line 10 (non-overlapping with A -> triggers hub 3-way auto-merge).
+	editB1 := append([]string(nil), baseLines...)
+	editB1[9] = "line-10: B-edit-1"
+	if err := os.WriteFile(pB, []byte(strings.Join(editB1, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("write B1: %v", err)
+	}
+
+	// While B's first upload is committing on the hub (which 3-way merges A + B1),
+	// user saves a second edit on line 19 locally on Device B.
+	editB2 := append([]string(nil), editB1...)
+	editB2[18] = "line-19: B-midflight-edit-2"
+
+	origRT := engB.Client().http.Transport
+	if origRT == nil {
+		origRT = http.DefaultTransport
+	}
+	var injected atomic.Bool
+	engB.Client().http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resp, err := origRT.RoundTrip(req)
+		if err == nil && req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/commit") && injected.CompareAndSwap(false, true) {
+			_ = os.WriteFile(pB, []byte(strings.Join(editB2, "\n")+"\n"), 0o644)
+		}
+		return resp, err
+	})
+
+	// Cycle 1: B uploads B1 -> hub 3-way merges A + B1, but B preserves B2 on disk.
+	if err := engB.SyncOnce(ctx); err != nil {
+		t.Fatalf("sync B cycle 1: %v", err)
+	}
+	if !injected.Load() {
+		t.Fatalf("expected mid-flight edit hook to trigger during B's commit")
+	}
+
+	// Cycle 2+: further sync cycles on B and A must converge with ALL 3 edits intact.
+	if err := engB.SyncOnce(ctx); err != nil {
+		t.Fatalf("sync B cycle 2: %v", err)
+	}
+	if err := engA.SyncOnce(ctx); err != nil {
+		t.Fatalf("sync A converge: %v", err)
+	}
+	if err := engB.SyncOnce(ctx); err != nil {
+		t.Fatalf("sync B converge: %v", err)
+	}
+
+	gotA, err := os.ReadFile(pA)
+	if err != nil {
+		t.Fatalf("read pA: %v", err)
+	}
+	gotB, err := os.ReadFile(pB)
+	if err != nil {
+		t.Fatalf("read pB: %v", err)
+	}
+	rc, _, err := engA.Client().DownloadStream(ctx, "/notes.txt", "", 0)
+	if err != nil {
+		t.Fatalf("download hub /notes.txt: %v", err)
+	}
+	gotHub, err := io.ReadAll(rc)
+	_ = rc.Close()
+	if err != nil {
+		t.Fatalf("read hub /notes.txt: %v", err)
+	}
+
+	if !bytes.Equal(gotA, gotB) || !bytes.Equal(gotA, gotHub) {
+		t.Fatalf("devices and hub did not converge:\nA=%s\nB=%s\nHub=%s", gotA, gotB, gotHub)
+	}
+	for _, want := range []string{"line-02: A-edit", "line-10: B-edit-1", "line-19: B-midflight-edit-2"} {
+		if !strings.Contains(string(gotHub), want) {
+			t.Fatalf("SILENT DATA LOSS (F-4 merge): missing %q after convergence:\n%s", want, gotHub)
+		}
+	}
+}

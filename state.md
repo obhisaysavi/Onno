@@ -7,12 +7,11 @@
 - **Next Action**: Confirm merge of `feat/t13-acceptance-scale-signoff` into `main` and push to `origin` (`https://github.com/avirooppal/Onno.git`). Nothing has been published.
 - **Active Blockers**: Awaiting user approval to merge final branch `feat/t13-acceptance-scale-signoff` into `main` (and optional release publish decision).
 - **Unverified Platforms/Targets** (full list in `spec/readiness-report.md`):
+  - **GitHub Actions CI (`.github/workflows/ci.yml`)** (`UNVERIFIED`: `origin/main` was pushed, but no CI workflow run log or green status has been observed/verified locally or via `gh`).
+  - **`go test -race` (local & CI)** (`UNVERIFIED`: never executed locally — no `gcc`/CGO toolchain on Windows host; CI execution itself is `UNVERIFIED`).
   - Constrained 2 vCPU / 2 GB RAM Linux cgroup container (`UNVERIFIED` locally: Docker Desktop daemon not running; 100k-file scale envelope verified on host at `p95=35.2ms`–`64.2ms`).
-  - Local Windows `go test -race` (`UNVERIFIED` locally: no `gcc` on host; enabled in `.github/workflows/ci.yml` matrix).
-  - Linux FUSE3 live kernel mount (`UNVERIFIED`: WSL2 `/dev/fuse` + `fusermount3 3.10.5` probed available; live mount not executed on host).
-  - macOS loopback NFSv3 live mount & macOS Gatekeeper live prompt (`UNVERIFIED`: no macOS runner on host).
-  - Windows WinFsp `amd64` live mount (`UNVERIFIED`: `CGO_ENABLED=0` DLL loader compiles; WinFsp runtime DLL not installed on host).
-  - Windows WinFsp `arm64` live mount & runtime (`UNVERIFIED`: no Windows `arm64` runner on host).
+  - **Real OS kernel virtual mounts (`onno mount`) — Windows WinFsp, Linux FUSE3, macOS NFSv3** (`UNVERIFIED` / **NOT WIRED TO KERNEL VFS YET**: WinFsp DLL is not installed on this host, AND `internal/mountfs/driver_{windows,linux,darwin}.go` currently only probe driver availability and return `newContextDriverMount(ctx, mountpoint)` ignoring `*VirtualDrive` — they do not yet dispatch OS kernel filesystem callbacks to `VirtualDrive`).
+  - macOS Gatekeeper live prompt & Windows `arm64` runtime (`UNVERIFIED`: no macOS or Windows `arm64` runner on host).
   - External Garage/SeaweedFS live S3 server (`UNVERIFIED` locally: Docker Desktop daemon not running; S3 SigV4 proxy + LRU cache + corruption detection verified against in-process SigV4 S3 server).
   - Live multi-arch Docker container build/run & live OS reboot service activation (`UNVERIFIED` locally: Docker Desktop daemon not running; generated unit/plist/XML files & `Msxml2.DOMDocument.6.0` verified in `t.TempDir()`).
   - Physical cross-OS LAN machines & physical iOS Safari / Android Chrome devices (`UNVERIFIED` locally: verified via loopback LAN sync `126–316ms` and Playwright `390×844` emulation).

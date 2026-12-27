@@ -530,6 +530,13 @@ func (v *VirtualDrive) WriteFile(ctx context.Context, remotePath string, r io.Re
 
 	sha := hex.EncodeToString(h.Sum(nil))
 	entryID, baseRev := v.resolveBaseState(normPath)
+	if baseRev == nil {
+		// Uncached path with no known common ancestor (spec/03 §3, §5, §6):
+		// pass ExpectedRevision=0 so hub keeps its canonical version and saves ours as a flagged conflict copy
+		// if a file already exists at normPath.
+		zero := 0
+		baseRev = &zero
+	}
 
 	// If there are no earlier pending ops blocking this path, attempt immediate hub upload.
 	if v.wb.Len() == 0 {
