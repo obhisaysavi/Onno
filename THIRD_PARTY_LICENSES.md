@@ -6,6 +6,7 @@ Onno is licensed under **Apache-2.0**. All runtime and build dependencies must b
 - `modernc.org/sqlite` (and transitive `modernc.org/*`, `github.com/ncruces/go-strftime`, `github.com/dustin/go-humanize`, `github.com/mattn/go-isatty`, `github.com/remyoudompheng/bigfft`) — BSD-3-Clause / MIT
 - `golang.org/x/crypto`, `golang.org/x/text` (and `golang.org/x/sys`, `golang.org/x/exp`) — BSD-3-Clause
 - `github.com/google/uuid` — BSD-3-Clause
+- `github.com/fsnotify/fsnotify` — BSD-3-Clause
 
 ## Frontend Dependencies (`web/package.json`)
 - `react` — MIT

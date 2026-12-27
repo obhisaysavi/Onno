@@ -67,7 +67,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runRestore(args[1:], stdout, stderr)
 	case "mcp":
 		return runMCP(args[1:], os.Stdin, stdout, stderr)
-	case "connect", "sync", "mount", "unmount", "status", "ignored",
+	case "connect":
+		return runConnect(args[1:], stdout, stderr)
+	case "sync":
+		return runSync(args[1:], stdout, stderr)
+	case "status":
+		return runStatus(args[1:], stdout, stderr)
+	case "ignored":
+		return runIgnored(args[1:], stdout, stderr)
+	case "mount", "unmount",
 		"upgrade", "uninstall":
 		// Verify embedded web UI is wired into the binary.
 		_ = web.DistFS
