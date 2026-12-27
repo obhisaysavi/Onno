@@ -1,7 +1,8 @@
 /* Version History & Non-Destructive Restore (spec/06-ui-design.md §8.4, FR-8) */
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Clock, Eye, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, Clock, Eye, GitCompareArrows, RotateCcw, X } from 'lucide-react';
 import { api, ChangeEvent, EntryMeta, RevisionMeta } from '../api/client';
+import { classifyFile } from '../utils/fileTypes';
 import { formatBytes, formatRelativeTime } from '../utils/format';
 import { EmptyFolderIllustration } from './Illustrations';
 import { ActorStamp } from './StatusChip';
@@ -10,6 +11,7 @@ interface HistoryViewProps {
   targetEntry: EntryMeta | null;
   onBackToFiles: () => void;
   onPreviewRevision: (entry: EntryMeta, revision: number) => void;
+  onCompareRevision: (entry: EntryMeta, revision: number) => void;
   onRestored: (entry: EntryMeta) => void;
   onOpenFilePath: (path: string) => void;
 }
@@ -18,6 +20,7 @@ export function HistoryView({
   targetEntry,
   onBackToFiles,
   onPreviewRevision,
+  onCompareRevision,
   onRestored,
   onOpenFilePath,
 }: HistoryViewProps) {
@@ -55,6 +58,18 @@ export function HistoryView({
   useEffect(() => {
     void loadHistory();
   }, [loadHistory]);
+
+  // Close restore modal on Escape (respecting busy state)
+  useEffect(() => {
+    if (!restoreTarget) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !restoring) {
+        setRestoreTarget(null);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [restoreTarget, restoring]);
 
   const handleConfirmRestore = async () => {
     if (!targetEntry || !restoreTarget) return;
@@ -161,6 +176,9 @@ export function HistoryView({
   }
 
   const latestRev = revisions[0]?.revision ?? targetEntry.revision;
+  const targetKind = classifyFile(targetEntry.name, targetEntry.mime_type).kind;
+  const canDiffTarget =
+    targetKind === 'markdown' || targetKind === 'code' || targetKind === 'html-svg';
 
   return (
     <section aria-label={`Version history for ${targetEntry.name}`}>
@@ -269,6 +287,16 @@ export function HistoryView({
                           <Eye size={14} strokeWidth={1.85} aria-hidden="true" />
                           Preview
                         </button>
+                        {!isCurrent && canDiffTarget && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => onCompareRevision(targetEntry, rev.revision)}
+                          >
+                            <GitCompareArrows size={14} strokeWidth={1.85} aria-hidden="true" />
+                            Compare with current
+                          </button>
+                        )}
                         {!isCurrent && (
                           <button
                             type="button"

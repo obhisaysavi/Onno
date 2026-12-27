@@ -32,6 +32,7 @@ import { ActorStamp, StatusChip } from './StatusChip';
 interface FilePreviewProps {
   entry: EntryMeta;
   initialRevision?: number;
+  initialCompareRevision?: number;
   onBackToFolder: (folderPath: string) => void;
   onOpenHistory: (entry: EntryMeta) => void;
   onEntryUpdated: (entry: EntryMeta) => void;
@@ -53,6 +54,7 @@ interface StaleSaveConflict {
 export function FilePreview({
   entry: initialEntry,
   initialRevision,
+  initialCompareRevision,
   onBackToFolder,
   onOpenHistory,
   onEntryUpdated,
@@ -109,40 +111,58 @@ export function FilePreview({
     [entry.path_nfc, viewingRevision],
   );
 
-  const loadFile = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    const ac = new AbortController();
-    try {
-      const [meta, hist] = await Promise.all([
-        api.getFileMeta({ path: entry.path_nfc }).catch(() => entry),
-        api.getFileHistory({ path: entry.path_nfc, limit: 50 }).catch(() => ({
-          entry_id: entry.entry_id,
-          path_nfc: entry.path_nfc,
-          revisions: [] as RevisionMeta[],
-        })),
-      ]);
-      setEntry(meta);
-      setRevisions(hist.revisions ?? []);
+  const loadFile = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const [meta, hist] = await Promise.all([
+          api.getFileMeta({ path: entry.path_nfc }).catch(() => entry),
+          api.getFileHistory({ path: entry.path_nfc, limit: 50 }).catch(() => ({
+            entry_id: entry.entry_id,
+            path_nfc: entry.path_nfc,
+            revisions: [] as RevisionMeta[],
+          })),
+        ]);
+        if (signal?.aborted) return;
+        setEntry(meta);
+        setRevisions(hist.revisions ?? []);
 
-      const kind = classifyFile(meta.name, meta.mime_type).kind;
-      if (kind === 'markdown' || kind === 'code' || kind === 'html-svg') {
-        const txt = await api.getFileContentText({
-          path: meta.path_nfc,
-          revision: viewingRevision,
-          signal: ac.signal,
-        });
-        setContentText(txt);
-        setDraftText(txt);
+        const kind = classifyFile(meta.name, meta.mime_type).kind;
+        if (kind === 'markdown' || kind === 'code' || kind === 'html-svg') {
+          const txt = await api.getFileContentText({
+            path: meta.path_nfc,
+            revision: viewingRevision,
+            signal,
+          });
+          if (signal?.aborted) return;
+          setContentText(txt);
+          setDraftText(txt);
+
+          if (initialCompareRevision && initialCompareRevision > 0) {
+            const baseTxt = await api.getFileContentText({
+              path: meta.path_nfc,
+              revision: initialCompareRevision,
+              signal,
+            });
+            if (signal?.aborted) return;
+            setCompareDiffLines(computeLineDiff(baseTxt, txt));
+            setCompareLabel({
+              base: `Rev ${initialCompareRevision}`,
+              target: `Rev ${meta.revision} (Current)`,
+            });
+            setActiveTab('diff');
+          }
+        }
+      } catch (err) {
+        if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
+        setLoadError(err instanceof Error ? err.message : 'Could not load file preview.');
+      } finally {
+        if (!signal?.aborted) setLoading(false);
       }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setLoadError(err instanceof Error ? err.message : 'Could not load file preview.');
-    } finally {
-      setLoading(false);
-    }
-    return () => ac.abort();
-  }, [entry.path_nfc, viewingRevision]); // eslint-disable-line react-hooks/exhaustive-deps
+    },
+    [entry.path_nfc, viewingRevision, initialCompareRevision], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   useEffect(() => {
     setEntry(initialEntry);
@@ -153,14 +173,18 @@ export function FilePreview({
     setSaveError(null);
     setSaveNotice(null);
     setActiveTab(
-      classifyFile(initialEntry.name, initialEntry.mime_type).kind === 'markdown'
-        ? 'rendered'
-        : 'source',
+      initialCompareRevision
+        ? 'diff'
+        : classifyFile(initialEntry.name, initialEntry.mime_type).kind === 'markdown'
+          ? 'rendered'
+          : 'source',
     );
-  }, [initialEntry.entry_id, initialEntry.path_nfc, initialRevision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [initialEntry.entry_id, initialEntry.path_nfc, initialRevision, initialCompareRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    void loadFile();
+    const ac = new AbortController();
+    void loadFile(ac.signal);
+    return () => ac.abort();
   }, [loadFile]);
 
   const handleSave = useCallback(

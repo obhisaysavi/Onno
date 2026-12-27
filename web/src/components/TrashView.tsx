@@ -64,6 +64,19 @@ export function TrashView({ isAdmin, onTrashChanged, onRestoredEntry }: TrashVie
     void loadTrash();
   }, [loadTrash]);
 
+  // Close active modal on Escape (respecting busy state)
+  useEffect(() => {
+    if (!occupiedItem && !deleteTarget && !confirmEmptyOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      if (occupiedItem && !restoreSubmitting) setOccupiedItem(null);
+      else if (deleteTarget && !dangerBusy) setDeleteTarget(null);
+      else if (confirmEmptyOpen && !dangerBusy) setConfirmEmptyOpen(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [occupiedItem, deleteTarget, confirmEmptyOpen, restoreSubmitting, dangerBusy]);
+
   const handleRestore = async (item: TrashEntry) => {
     setError(null);
     setNotice(null);

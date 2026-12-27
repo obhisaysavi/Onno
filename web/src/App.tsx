@@ -63,6 +63,7 @@ export function App() {
   const [createKind, setCreateKind] = useState<CreateKind | null>(null);
   const [selectedFile, setSelectedFile] = useState<EntryMeta | null>(null);
   const [previewRevision, setPreviewRevision] = useState<number | undefined>(undefined);
+  const [compareRevision, setCompareRevision] = useState<number | undefined>(undefined);
   const [historyTarget, setHistoryTarget] = useState<EntryMeta | null>(null);
   const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
   const [uploadJobs, setUploadJobs] = useState<UploadJob[]>([]);
@@ -517,13 +518,16 @@ export function App() {
           <FilePreview
             entry={selectedFile}
             initialRevision={previewRevision}
+            initialCompareRevision={compareRevision}
             onBackToFolder={(folderPath) => {
               setSelectedFile(null);
               setPreviewRevision(undefined);
+              setCompareRevision(undefined);
               setCurrentPath(normalizePath(folderPath));
               void loadDirectory(folderPath);
             }}
             onOpenHistory={(entry) => {
+              setCompareRevision(undefined);
               setHistoryTarget(entry);
               setActiveSection('history');
             }}
@@ -534,6 +538,7 @@ export function App() {
             onEntryDeleted={(deleted) => {
               setSelectedFile(null);
               setPreviewRevision(undefined);
+              setCompareRevision(undefined);
               setWorkspaceNotice(`Moved ${deleted.name} to Trash.`);
               const folder = parentPath(deleted.path_nfc);
               setCurrentPath(folder);
@@ -542,6 +547,7 @@ export function App() {
             onOpenFile={(nextEntry, notice) => {
               setSelectedFile(nextEntry);
               setPreviewRevision(undefined);
+              setCompareRevision(undefined);
               if (notice) setWorkspaceNotice(notice);
             }}
           />
@@ -571,6 +577,7 @@ export function App() {
             onSelectFile={(entry) => {
               setSelectedFile(entry);
               setPreviewRevision(undefined);
+              setCompareRevision(undefined);
               setWorkspaceNotice(null);
             }}
           />
@@ -584,11 +591,19 @@ export function App() {
             onPreviewRevision={(entry, rev) => {
               setSelectedFile(entry);
               setPreviewRevision(rev);
+              setCompareRevision(undefined);
+              setActiveSection('files');
+            }}
+            onCompareRevision={(entry, rev) => {
+              setSelectedFile(entry);
+              setPreviewRevision(undefined);
+              setCompareRevision(rev);
               setActiveSection('files');
             }}
             onRestored={(updated) => {
               setSelectedFile(updated);
               setPreviewRevision(undefined);
+              setCompareRevision(undefined);
               setHistoryTarget(null);
               setActiveSection('files');
               setWorkspaceNotice(`Restored ${updated.name} as Rev ${updated.revision}.`);

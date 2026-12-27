@@ -1641,7 +1641,7 @@ textarea {
   max-height: 70vh;
   border: 1.5px solid var(--border-ink);
   border-radius: var(--radius-sm);
-  background: #000;
+  background: var(--media-video-bg);
 }
 
 .pdf-wrap {
@@ -1677,7 +1677,7 @@ textarea {
 .pdf-canvas {
   border: 1.5px solid var(--border-ink);
   box-shadow: var(--shadow-sm);
-  background: #fff;
+  background: var(--pdf-page-bg);
   max-width: 100%;
   height: auto !important;
 }

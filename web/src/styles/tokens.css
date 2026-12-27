@@ -46,6 +46,8 @@
   --diff-add-ink: #155734;
   --diff-del-bg: #FCE4E1;
   --diff-del-ink: #962118;
+  --media-video-bg: #161311;
+  --pdf-page-bg: #FFFDF9;
 
   /* Elevation */
   --shadow-tactile: 3px 3px 0 #2A221D;
@@ -119,6 +121,8 @@
   --diff-add-ink: #83E0B0;
   --diff-del-bg: #3D1B19;
   --diff-del-ink: #FF9B93;
+  --media-video-bg: #0A0807;
+  --pdf-page-bg: #FFFDF9;
 
   --shadow-tactile: 3px 3px 0 #0A0807;
   --shadow-sm: 2px 2px 0 #0A0807;

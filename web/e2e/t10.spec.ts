@@ -185,6 +185,15 @@ test('T-10 end-to-end: Scenario 6 mobile quick edit, Scenario 5 history/trash re
     await expect(page.getByText('Rev 3')).toBeVisible();
     await expect(page.getByText('Rev 2')).toBeVisible();
 
+    // Click Compare with current on Rev 2 row -> opens Diff tab
+    const rev2RowCompare = page.locator('tbody tr', { hasText: 'Rev 2' }).first();
+    await rev2RowCompare.getByRole('button', { name: 'Compare with current' }).click();
+    await expect(page.getByRole('region', { name: 'Text diff comparison' })).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.getByRole('button', { name: /^History \(\d+\)/ }).click();
+    await expect(page.getByRole('heading', { name: /History · agent-report\.md/ })).toBeVisible();
+
     // Click Restore on Rev 2 row
     const rev2Row = page.locator('tbody tr', { hasText: 'Rev 2' }).first();
     await rev2Row.getByRole('button', { name: 'Restore' }).click();
