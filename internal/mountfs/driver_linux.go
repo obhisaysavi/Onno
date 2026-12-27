@@ -57,12 +57,8 @@ func (linuxDriver) Probe() DriverProbeResult {
 	}
 }
 
-func (d linuxDriver) Mount(ctx context.Context, _ *VirtualDrive, mountpoint string) (ActiveDriverMount, error) {
-	probe := d.Probe()
-	if !probe.Available {
-		return nil, driverUnavailableError(probe)
-	}
-	return newContextDriverMount(ctx, mountpoint), nil
+func (d linuxDriver) Mount(_ context.Context, _ *VirtualDrive, _ string) (ActiveDriverMount, error) {
+	return nil, fmt.Errorf("onno mount: Linux FUSE3 kernel mount is not supported yet (unverified on Linux); use `onno sync` for local folder sync: %w", ErrDriverUnavailable)
 }
 
 func (linuxDriver) Unmount(mountpoint string) error {

@@ -587,7 +587,8 @@ func TestVirtualDriveCleanUnmountRejectsOperations(t *testing.T) {
 }
 
 type mockOSDriver struct {
-	available bool
+	available  bool
+	createLive bool
 }
 
 func (d mockOSDriver) Probe() DriverProbeResult {
@@ -606,10 +607,33 @@ func (d mockOSDriver) Mount(ctx context.Context, _ *VirtualDrive, mountpoint str
 	if !d.available {
 		return nil, driverUnavailableError(d.Probe())
 	}
+	if d.createLive {
+		if err := os.MkdirAll(mountpoint, 0o750); err != nil {
+			return nil, err
+		}
+	}
 	return newContextDriverMount(ctx, mountpoint), nil
 }
 
 func (mockOSDriver) Unmount(_ string) error { return nil }
+
+func TestMountFailsIfDriverDoesNotExposeWorkingFilesystem(t *testing.T) {
+	hub := newTestMountHub(t)
+	ctx := context.Background()
+	eng, _ := hub.connectDevice("mount-nostub", nil)
+	stateDir := t.TempDir()
+	mp := filepath.Join(t.TempDir(), "nonexistent-mount")
+
+	// A stub driver that reports success without actually exposing a readable filesystem at mp MUST FAIL!
+	if _, err := Mount(ctx, Options{
+		Engine:     eng,
+		Mountpoint: mp,
+		StateDir:   stateDir,
+		Driver:     mockOSDriver{available: true, createLive: false},
+	}); !errors.Is(err, ErrMountVerificationFailed) {
+		t.Fatalf("expected ErrMountVerificationFailed when driver does not expose a working filesystem, got %v", err)
+	}
+}
 
 func TestMountAndUnmountRegistryLifecycle(t *testing.T) {
 	hub := newTestMountHub(t)
@@ -628,13 +652,13 @@ func TestMountAndUnmountRegistryLifecycle(t *testing.T) {
 		t.Fatalf("expected ErrDriverUnavailable, got %v", err)
 	}
 
-	// Available driver registers in mounts.json and unmounts cleanly.
+	// Available driver that exposes a live mountpoint registers in mounts.json and unmounts cleanly.
 	mounted, err := Mount(ctx, Options{
 		Engine:        eng,
 		Mountpoint:    mp,
 		StateDir:      stateDir,
 		FlushInterval: 50 * time.Millisecond,
-		Driver:        mockOSDriver{available: true},
+		Driver:        mockOSDriver{available: true, createLive: true},
 	})
 	if err != nil {
 		t.Fatalf("Mount: %v", err)

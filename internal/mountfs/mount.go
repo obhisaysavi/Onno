@@ -14,6 +14,9 @@ import (
 // DefaultFlushInterval is the default background interval for flushing queued offline writebacks.
 const DefaultFlushInterval = 15 * time.Second
 
+// ErrMountVerificationFailed is returned if a mount driver reports success without exposing a working filesystem.
+var ErrMountVerificationFailed = errors.New("mountfs: mountpoint is not serving a working filesystem")
+
 // MountedDrive represents an active mounted VirtualDrive registered in mounts.json.
 type MountedDrive struct {
 	Drive      *VirtualDrive
@@ -59,6 +62,15 @@ func Mount(ctx context.Context, opts Options) (*MountedDrive, error) {
 		cancel()
 		_ = vd.Close()
 		return nil, err
+	}
+
+	// Verify the OS mountpoint is actually live and serving a readable filesystem.
+	// Never report mount success if the driver returned without attaching a working filesystem.
+	if err := verifyLiveMountpoint(opts.Mountpoint); err != nil {
+		cancel()
+		_ = active.Unmount()
+		_ = vd.Close()
+		return nil, fmt.Errorf("%w (%s): %v", ErrMountVerificationFailed, opts.Mountpoint, err)
 	}
 
 	hubURL := ""
@@ -184,7 +196,24 @@ func Unmount(mountpoint, stateDir string) error {
 	return nil
 }
 
-// contextDriverMount is a minimal ActiveDriverMount bound to a cancellable context.
+func verifyLiveMountpoint(mountpoint string) error {
+	target := mountpoint
+	// On Windows, a bare drive letter like "Z:" must be probed as "Z:\".
+	if len(target) == 2 && target[1] == ':' {
+		target += `\`
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", target)
+	}
+	_, err = os.ReadDir(target)
+	return err
+}
+
+// contextDriverMount is a minimal ActiveDriverMount bound to a cancellable context (tests only).
 type contextDriverMount struct {
 	mountpoint string
 	cancel     context.CancelFunc

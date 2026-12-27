@@ -443,6 +443,111 @@ func (v *VirtualDrive) ReadFile(ctx context.Context, remotePath string) (io.Read
 	return stream, meta, nil
 }
 
+// ReadStreamAt opens a streaming reader for remotePath starting at byte offset.
+// Cached/staged files return a seeked *os.File; files larger than the LRU cache stream directly
+// from the hub via HTTP Range requests in O(1) RAM.
+func (v *VirtualDrive) ReadStreamAt(ctx context.Context, remotePath string, offset int64) (io.ReadCloser, *drive.EntryMeta, error) {
+	if err := v.ensureMounted(); err != nil {
+		return nil, nil, err
+	}
+	normPath, err := normalizeMountPath(remotePath)
+	if err != nil {
+		return nil, nil, err
+	}
+	if offset <= 0 {
+		return v.ReadFile(ctx, normPath)
+	}
+
+	// Serve pending offline writes directly.
+	if pending, ok := v.wb.LatestForPath(normPath); ok {
+		if pending.Op == wbOpDelete && pending.Path == normPath {
+			return nil, nil, os.ErrNotExist
+		}
+		if pending.Op == wbOpWrite && pending.Path == normPath && pending.PayloadFile != "" {
+			f, err := os.Open(v.wb.stagedPath(pending.PayloadFile)) //nolint:gosec // controlled writeback dir.
+			if err != nil {
+				return nil, nil, err
+			}
+			if _, err := f.Seek(offset, io.SeekStart); err != nil {
+				_ = f.Close()
+				return nil, nil, err
+			}
+			meta := &drive.EntryMeta{
+				EntryID:   pending.EntryID,
+				PathNFC:   normPath,
+				Name:      path.Base(normPath),
+				Size:      pending.SizeBytes,
+				SHA256:    pending.SHA256,
+				UpdatedAt: pending.QueuedAt,
+			}
+			return f, meta, nil
+		}
+	}
+
+	meta, err := v.engine.Client().GetMeta(ctx, normPath, "")
+	if err != nil {
+		if isHubUnreachable(err) {
+			v.setStatus("offline", err.Error())
+			f, cachedMeta, hit, cerr := v.cache.OpenVerified(normPath, "")
+			if cerr != nil {
+				return nil, nil, cerr
+			}
+			if hit {
+				if _, err := f.Seek(offset, io.SeekStart); err != nil {
+					_ = f.Close()
+					return nil, nil, err
+				}
+				return f, cachedMeta, nil
+			}
+			return nil, nil, fmt.Errorf("%s: %w", normPath, ErrOfflineUncached)
+		}
+		return nil, nil, translateAPIError(err)
+	}
+	v.setStatus("synced", "")
+
+	if meta.IsDir {
+		return nil, nil, fmt.Errorf("mountfs: %s is a directory", normPath)
+	}
+	if f, _, hit, cerr := v.cache.OpenVerified(normPath, meta.SHA256); cerr == nil && hit {
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			_ = f.Close()
+			return nil, nil, err
+		}
+		return f, meta, nil
+	}
+
+	stream, _, err := v.engine.Client().DownloadStreamRange(ctx, normPath, meta.EntryID, 0, offset)
+	if err != nil {
+		if isHubUnreachable(err) {
+			v.setStatus("offline", err.Error())
+			return nil, nil, fmt.Errorf("%s: %w", normPath, ErrOfflineUncached)
+		}
+		return nil, nil, translateAPIError(err)
+	}
+	return stream, meta, nil
+}
+
+// Mkdir creates a directory on the hub.
+func (v *VirtualDrive) Mkdir(ctx context.Context, remotePath string) (*drive.EntryMeta, error) {
+	if err := v.ensureMounted(); err != nil {
+		return nil, err
+	}
+	normPath, err := normalizeMountPath(remotePath)
+	if err != nil {
+		return nil, err
+	}
+	meta, err := v.engine.Client().CreateFolder(ctx, normPath)
+	if err != nil {
+		if isHubUnreachable(err) {
+			v.setStatus("offline", err.Error())
+			return nil, fmt.Errorf("%s: %w", normPath, ErrOfflineUncached)
+		}
+		return nil, translateAPIError(err)
+	}
+	v.setStatus("synced", "")
+	return meta, nil
+}
+
 // ReadRange reads up to length bytes starting at offset from remotePath.
 func (v *VirtualDrive) ReadRange(ctx context.Context, remotePath string, offset, length int64) ([]byte, error) {
 	if err := v.ensureMounted(); err != nil {

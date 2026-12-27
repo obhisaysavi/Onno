@@ -58,12 +58,8 @@ func (darwinDriver) Probe() DriverProbeResult {
 	}
 }
 
-func (d darwinDriver) Mount(ctx context.Context, _ *VirtualDrive, mountpoint string) (ActiveDriverMount, error) {
-	probe := d.Probe()
-	if !probe.Available {
-		return nil, driverUnavailableError(probe)
-	}
-	return newContextDriverMount(ctx, mountpoint), nil
+func (d darwinDriver) Mount(_ context.Context, _ *VirtualDrive, _ string) (ActiveDriverMount, error) {
+	return nil, fmt.Errorf("onno mount: macOS loopback NFSv3 kernel mount is not supported yet (unverified on macOS); use `onno sync` for local folder sync: %w", ErrDriverUnavailable)
 }
 
 func (darwinDriver) Unmount(mountpoint string) error {

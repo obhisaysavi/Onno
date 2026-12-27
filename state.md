@@ -10,8 +10,20 @@
   - **GitHub Actions CI (`.github/workflows/ci.yml`)** (`UNVERIFIED`: `origin/main` was pushed, but no CI workflow run log or green status has been observed/verified locally or via `gh`).
   - **`go test -race` (local & CI)** (`UNVERIFIED`: never executed locally — no `gcc`/CGO toolchain on Windows host; CI execution itself is `UNVERIFIED`).
   - Constrained 2 vCPU / 2 GB RAM Linux cgroup container (`UNVERIFIED` locally: Docker Desktop daemon not running; 100k-file scale envelope verified on host at `p95=35.2ms`–`64.2ms`).
-  - **Real OS kernel virtual mounts (`onno mount`) — Windows WinFsp, Linux FUSE3, macOS NFSv3** (`UNVERIFIED` / **NOT WIRED TO KERNEL VFS YET**: WinFsp DLL is not installed on this host, AND `internal/mountfs/driver_{windows,linux,darwin}.go` currently only probe driver availability and return `newContextDriverMount(ctx, mountpoint)` ignoring `*VirtualDrive` — they do not yet dispatch OS kernel filesystem callbacks to `VirtualDrive`).
+  - **Real OS kernel virtual mounts (`onno mount`)**:
+    - Windows WinFsp (`amd64`): real `CGO_ENABLED=0` `github.com/winfsp/cgofuse` (MIT) bridge implemented in `internal/mountfs/driver_windows.go`; live drive-letter test pending WinFsp MSI UAC install completion on host (`UNVERIFIED` until drive-letter proof passes).
+    - Windows WinFsp (`arm64`): `CGO_ENABLED=0` cross-build verified; runtime `UNVERIFIED` (no `arm64` host).
+    - Linux FUSE3 & macOS loopback NFSv3: `UNVERIFIED` (exit immediately with explicit `"not supported yet"` error instead of sitting idle).
   - macOS Gatekeeper live prompt & Windows `arm64` runtime (`UNVERIFIED`: no macOS or Windows `arm64` runner on host).
+
+## Independent T-01–T-13 Stub & Honesty Audit (2026-12-27, Reviewer `39000a23-a429-4ed7-b038-d1b5e8482d36`)
+Findings reported before fixing anything outside mounting:
+- **P0 — `T-08` Kernel Mount Stubs**: All 3 OS drivers previously ignored `*VirtualDrive` and returned no-op `newContextDriverMount`. (Fixed on Windows via `cgofuse` nocgo; Linux/macOS now fail fast with `"not supported yet"` until wired & verified on real OS/CI.)
+- **P0 — `T-12` Fatal `Dockerfile:35` Crash**: `CMD ["hub", "--listen", "0.0.0.0:8080", "--behind-proxy", "--data-dir", "/data"]` omits `--allow-insecure-http` and crashes immediately in `ResolveTLSMode` (`internal/httpapi/tls.go:107-112`).
+- **P1 — `T-03`/`T-06`/`T-07` Missing OS Keychain**: `internal/syncengine/config.go:33` (`DefaultKeychain`) is always `nil`; `internal/mcp/stdio.go` has no OS keychain integration (tokens always stored in `0600` JSON).
+- **P1 — `T-01` CI & OpenAPI Validation**: `.github/workflows/ci.yml` never verified green (`go-version: "1.23"` vs `go.mod` `toolchain go1.24.2`); `TestOpenAPIContractValidBase` (`cmd/onno/main_test.go:102-134`) is a substring stub, not OpenAPI 3.1 schema validation.
+- **P2 — `T-09`/`T-11` Frontend Stubs**: Missing self-hosted `.woff2` font files (`web/src/styles/tokens.css:77-79`); hardcoded `Synced locally` tag (`web/src/components/FilesBrowser.tsx:376`); hardcoded `Connected` / `Sync folder & Mount` status (`web/src/components/DevicesAgentsView.tsx:257-260`); `IgnoredView.tsx` does not display per-device local ignored paths.
+- **P2 — `T-03` Auto-TLS HTTP-01**: `internal/httpapi/server.go:275` discards `*autocert.Manager` (TLS-ALPN-01 only, no HTTP-01 challenge/redirect).
   - External Garage/SeaweedFS live S3 server (`UNVERIFIED` locally: Docker Desktop daemon not running; S3 SigV4 proxy + LRU cache + corruption detection verified against in-process SigV4 S3 server).
   - Live multi-arch Docker container build/run & live OS reboot service activation (`UNVERIFIED` locally: Docker Desktop daemon not running; generated unit/plist/XML files & `Msxml2.DOMDocument.6.0` verified in `t.TempDir()`).
   - Physical cross-OS LAN machines & physical iOS Safari / Android Chrome devices (`UNVERIFIED` locally: verified via loopback LAN sync `126–316ms` and Playwright `390×844` emulation).
