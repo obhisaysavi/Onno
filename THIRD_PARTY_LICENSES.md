@@ -8,6 +8,8 @@ Onno is licensed under **Apache-2.0**. All runtime and build dependencies must b
 - `github.com/google/uuid` — BSD-3-Clause
 - `github.com/fsnotify/fsnotify` — BSD-3-Clause
 - `github.com/winfsp/cgofuse` — MIT (Windows WinFsp runtime used under WinFsp FLOSS exception)
+- `github.com/hanwen/go-fuse/v2` — BSD-3-Clause (Linux FUSE3 `/dev/fuse`, `CGO_ENABLED=0`)
+- `github.com/willscott/go-nfs` (and `github.com/go-git/go-billy/v5`, `github.com/rasky/go-xdr`) — Apache-2.0 / MIT (macOS loopback NFSv3, `CGO_ENABLED=0`)
 
 ## Frontend Dependencies (`web/package.json`)
 - `react` — MIT
