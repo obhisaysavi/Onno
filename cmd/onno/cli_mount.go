@@ -10,10 +10,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/onno-drive/onno/internal/mountfs"
+	"github.com/onno-drive/onno/internal/service"
 	"github.com/onno-drive/onno/internal/store"
 	"github.com/onno-drive/onno/internal/syncengine"
 )
@@ -25,20 +28,50 @@ func runMount(args []string, stdout, stderr io.Writer) int {
 	cacheMaxBytes := fs.Int64("cache-max-bytes", mountfs.DefaultMaxCacheBytes, "maximum local LRU read cache size in bytes")
 	configPath := fs.String("config", syncengine.DefaultConfigPath(), "path to client config file")
 	stateDir := fs.String("state-dir", mountfs.DefaultMountStateDir(), "directory for mount cache, writeback queue, and mount registry")
+	installService := fs.Bool("install-service", false, "register an auto-start OS service for this mount")
+	serviceDir := fs.String("service-dir", "", "override OS service definition directory (used with --install-service)")
 
 	reordered := reorderFlagsFirst(args, map[string]bool{
 		"cache-max-bytes": true,
 		"config":          true,
 		"state-dir":       true,
+		"service-dir":     true,
 	})
 	if err := fs.Parse(reordered); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 || strings.TrimSpace(fs.Arg(0)) == "" {
-		_, _ = fmt.Fprintln(stderr, "Usage: onno mount <mountpoint> [--cache-max-bytes <bytes>] [--config <path>] [--state-dir <dir>]")
+		_, _ = fmt.Fprintln(stderr, "Usage: onno mount <mountpoint> [--cache-max-bytes <bytes>] [--config <path>] [--state-dir <dir>] [--install-service]")
 		return 2
 	}
 	mountpoint := fs.Arg(0)
+
+	if *installService {
+		mgr, err := service.NewManager(service.ManagerOptions{
+			ServiceRoot: *serviceDir,
+		})
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "onno mount: %v\n", err)
+			return 1
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		svcPath, err := mgr.Install(ctx, service.Spec{
+			Role: service.RoleMount,
+			Args: []string{
+				"mount", mountpoint,
+				"--config", *configPath,
+				"--state-dir", *stateDir,
+				"--cache-max-bytes", strconv.FormatInt(*cacheMaxBytes, 10),
+			},
+		})
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "onno mount: install service: %v\n", err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "Installed Onno mount auto-start service: %s\n", svcPath)
+		return 0
+	}
 
 	eng, err := openMountEngineFromConfig(*configPath, stderr)
 	if err != nil {

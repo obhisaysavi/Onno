@@ -79,11 +79,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runMount(args[1:], stdout, stderr)
 	case "unmount":
 		return runUnmount(args[1:], stdout, stderr)
-	case "upgrade", "uninstall":
-		// Verify embedded web UI is wired into the binary.
+	case "upgrade":
 		_ = web.DistFS
-		_, _ = fmt.Fprintf(stderr, "onno %s: not yet implemented\n", args[0])
-		return 2
+		return runUpgrade(args[1:], stdout, stderr)
+	case "uninstall":
+		return runUninstall(args[1:], stdout, stderr)
+	case "healthcheck":
+		return runHealthcheck(args[1:], stdout, stderr)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n", args[0])
 		printHelp(stderr)
@@ -112,6 +114,15 @@ func defaultMaxConcurrentHashes() int {
 }
 
 func runHub(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "install-service":
+			return runHubInstallService(args[1:], stdout, stderr)
+		case "uninstall-service":
+			return runHubUninstallService(args[1:], stdout, stderr)
+		}
+	}
+
 	fs := flag.NewFlagSet("hub", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
@@ -290,5 +301,7 @@ Commands:
   backup        Back up hub metadata and blobs
   restore       Restore hub from backup
   admin         Admin recovery commands
+  upgrade       Upgrade Onno binary with SHA-256 verification
+  uninstall     Stop services, unmount drives, and remove Onno
   version       Print Onno version`)
 }
