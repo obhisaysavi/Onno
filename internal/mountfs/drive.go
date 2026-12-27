@@ -100,6 +100,7 @@ type VirtualDrive struct {
 	logger        *slog.Logger
 	driverProbe   DriverProbeResult
 
+	flushMu   sync.Mutex
 	mu        sync.RWMutex
 	mounted   bool
 	state     string
@@ -658,6 +659,9 @@ func (v *VirtualDrive) RenameFile(ctx context.Context, oldPath, newPath string) 
 // FlushWriteback replays all durably queued offline operations to the hub in FIFO order
 // using client_mode="mount" so hub-side 3-way auto-merge and conflict-copy rules apply cleanly.
 func (v *VirtualDrive) FlushWriteback(ctx context.Context) (FlushReport, error) {
+	v.flushMu.Lock()
+	defer v.flushMu.Unlock()
+
 	if err := v.ensureMounted(); err != nil {
 		return FlushReport{}, err
 	}
@@ -672,6 +676,7 @@ func (v *VirtualDrive) FlushWriteback(ctx context.Context) (FlushReport, error) 
 	for _, it := range items {
 		switch it.Op {
 		case wbOpWrite:
+			v.wb.MarkInFlight(it.ID)
 			staged := v.wb.stagedPath(it.PayloadFile)
 			meta, err := v.engine.Client().UploadFile(ctx, staged, it.Path, syncengine.UploadOptions{
 				EntryID:          it.EntryID,
@@ -679,6 +684,7 @@ func (v *VirtualDrive) FlushWriteback(ctx context.Context) (FlushReport, error) 
 				ClientMode:       store.ClientModeMount,
 			})
 			if err != nil {
+				v.wb.ClearInFlight(it.ID)
 				if isHubUnreachable(err) {
 					v.setStatus("offline", err.Error())
 				} else {
@@ -695,6 +701,7 @@ func (v *VirtualDrive) FlushWriteback(ctx context.Context) (FlushReport, error) 
 				ResultPath: meta.PathNFC,
 				Meta:       meta,
 			}
+			cleanCanonical := false
 			if meta.IsConflict || meta.PathNFC != it.Path {
 				res.Conflict = true
 				report.Conflicts++
@@ -703,13 +710,18 @@ func (v *VirtualDrive) FlushWriteback(ctx context.Context) (FlushReport, error) 
 			} else if !strings.EqualFold(meta.SHA256, it.SHA256) {
 				res.Merged = true
 				report.Merged++
+				cleanCanonical = true
 				// Hub auto-merged: evict pre-merge cached bytes so next read fetches merged content.
 				v.cache.Remove(it.Path)
 			} else {
-				_ = v.cache.PutFromFile(*meta, staged, v.wb.PinnedPaths())
+				cleanCanonical = true
+				// Only refresh cache with this flushed payload if no newer write for the same path superseded it.
+				if latest, ok := v.wb.LatestForPath(it.Path); !ok || latest.ID == it.ID {
+					_ = v.cache.PutFromFile(*meta, staged, v.wb.PinnedPaths())
+				}
 			}
 
-			if err := v.wb.RemoveByID(it.ID); err != nil {
+			if err := v.wb.CompleteWrite(it.ID, it.PayloadFile, it.Path, meta.EntryID, meta.Revision, cleanCanonical); err != nil {
 				report.Remaining = v.wb.Len()
 				return report, err
 			}
@@ -815,11 +827,10 @@ func (v *VirtualDrive) checkDiskReserve(neededBytes int64) error {
 }
 
 func normalizeMountPath(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || trimmed == "/" {
+	if raw == "" || raw == "/" {
 		return "/", nil
 	}
-	norm, _, err := drive.NormalizeAndValidatePath(trimmed)
+	norm, _, err := drive.NormalizeAndValidatePath(raw)
 	if err != nil {
 		return "", err
 	}

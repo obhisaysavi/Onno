@@ -39,6 +39,7 @@ type writebackQueue struct {
 	stagedDir string
 	queuePath string
 	items     []WritebackItem
+	inFlight  map[string]bool
 }
 
 func newWritebackQueue(stateDir string) (*writebackQueue, error) {
@@ -50,6 +51,7 @@ func newWritebackQueue(stateDir string) (*writebackQueue, error) {
 		stateDir:  stateDir,
 		stagedDir: stagedDir,
 		queuePath: filepath.Join(stateDir, "writeback_queue.json"),
+		inFlight:  make(map[string]bool),
 	}
 	if err := q.load(); err != nil {
 		return nil, err
@@ -93,10 +95,13 @@ func (q *writebackQueue) EnqueueWrite(pathNFC, entryID string, baseRev *int, sta
 	defer q.mu.Unlock()
 
 	baseName := filepath.Base(stagedFile)
-	// Coalesce with an existing pending write for the same path if it's the latest op on that path.
+	// Coalesce with an existing pending write for the same path ONLY if it is not currently in-flight.
 	for i := len(q.items) - 1; i >= 0; i-- {
 		it := q.items[i]
 		if it.Path == pathNFC && it.Op == wbOpWrite {
+			if q.inFlight[it.ID] {
+				break
+			}
 			oldPayload := it.PayloadFile
 			if it.BaseRevision != nil {
 				baseRev = it.BaseRevision
@@ -229,10 +234,87 @@ func (q *writebackQueue) PinnedPaths() map[string]bool {
 	return out
 }
 
+// MarkInFlight marks item id as actively uploading so EnqueueWrite will not coalesce into it.
+func (q *writebackQueue) MarkInFlight(id string) {
+	q.mu.Lock()
+	q.inFlight[id] = true
+	q.mu.Unlock()
+}
+
+// ClearInFlight clears the in-flight marker for item id.
+func (q *writebackQueue) ClearInFlight(id string) {
+	q.mu.Lock()
+	delete(q.inFlight, id)
+	q.mu.Unlock()
+}
+
+// CompleteWrite removes a flushed write item only if its payloadFile still matches expectedPayload,
+// preventing silent loss if a newer edit raced with the upload. It also advances BaseRevision/EntryID
+// on any subsequent queued write for the same path when the hub committed cleanly at the canonical path.
+func (q *writebackQueue) CompleteWrite(id, expectedPayload, pathNFC, committedEntryID string, committedRev int, updateFollowers bool) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	delete(q.inFlight, id)
+	idx := -1
+	for i, it := range q.items {
+		if it.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return nil
+	}
+
+	if q.items[idx].PayloadFile != expectedPayload {
+		// Defensive: payload changed while in flight; keep newer edit queued with updated hub base.
+		if updateFollowers {
+			if committedEntryID != "" {
+				q.items[idx].EntryID = committedEntryID
+			}
+			if committedRev > 0 {
+				r := committedRev
+				q.items[idx].BaseRevision = &r
+			}
+			return q.saveLocked()
+		}
+		return nil
+	}
+
+	q.items = append(q.items[:idx], q.items[idx+1:]...)
+
+	// Advance EntryID/BaseRevision on the next queued write for the same path so it builds cleanly on this commit.
+	if updateFollowers && committedRev > 0 {
+		for i := idx; i < len(q.items); i++ {
+			if q.items[i].Path == pathNFC && q.items[i].Op == wbOpWrite {
+				if committedEntryID != "" {
+					q.items[i].EntryID = committedEntryID
+				}
+				r := committedRev
+				q.items[i].BaseRevision = &r
+				break
+			}
+			if q.items[i].Path == pathNFC || q.items[i].NewPath == pathNFC {
+				break
+			}
+		}
+	}
+
+	if err := q.saveLocked(); err != nil {
+		return err
+	}
+	if expectedPayload != "" {
+		_ = os.Remove(q.stagedPath(expectedPayload))
+	}
+	return nil
+}
+
 // RemoveByID removes a flushed item from the queue, deletes its staged payload, and persists.
 func (q *writebackQueue) RemoveByID(id string) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	delete(q.inFlight, id)
 	idx := -1
 	var payloadFile string
 	for i, it := range q.items {

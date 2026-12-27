@@ -202,12 +202,30 @@ func (c *diskLRUCache) PutStream(meta drive.EntryMeta, r io.Reader, pinned map[s
 
 	finalName := cacheFileName(meta.PathNFC, gotSHA)
 	finalPath := filepath.Join(c.dir, finalName)
-	if err := os.Rename(tmpPath, finalPath); err != nil {
-		return nil, fmt.Errorf("mountfs: commit cache file: %w", err)
-	}
-	cleanup = false
 
 	c.mu.Lock()
+	reuseExisting := false
+	if _, statErr := os.Stat(finalPath); statErr == nil && verifyFileSHA256(finalPath, gotSHA) == nil {
+		reuseExisting = true
+	}
+	if reuseExisting {
+		_ = os.Remove(tmpPath)
+		cleanup = false
+	} else {
+		if err := os.Rename(tmpPath, finalPath); err != nil {
+			// On Windows, another concurrent reader may have already committed and opened finalPath.
+			if verifyFileSHA256(finalPath, gotSHA) == nil {
+				_ = os.Remove(tmpPath)
+				cleanup = false
+			} else {
+				c.mu.Unlock()
+				return nil, fmt.Errorf("mountfs: commit cache file: %w", err)
+			}
+		} else {
+			cleanup = false
+		}
+	}
+
 	if prev, ok := c.byPath[meta.PathNFC]; ok {
 		oldEn := prev.Value.(*cacheEntry)
 		c.curBytes -= oldEn.SizeBytes
