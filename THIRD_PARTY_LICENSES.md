@@ -7,6 +7,7 @@ Onno is licensed under **Apache-2.0**. All runtime and build dependencies must b
 - `golang.org/x/crypto`, `golang.org/x/text` (and `golang.org/x/sys`, `golang.org/x/exp`) — BSD-3-Clause
 - `github.com/google/uuid` — BSD-3-Clause
 - `github.com/fsnotify/fsnotify` — BSD-3-Clause
+- `github.com/winfsp/cgofuse` — MIT (Windows WinFsp runtime used under WinFsp FLOSS exception)
 
 ## Frontend Dependencies (`web/package.json`)
 - `react` — MIT
@@ -21,4 +22,4 @@ Onno is licensed under **Apache-2.0**. All runtime and build dependencies must b
 
 ## Brand Assets & Typography
 - Onno Cat-in-Toast SVG logo & custom empty-state SVGs — Original Onno artwork (Apache-2.0)
-- `Fraunces`, `Plus Jakarta Sans`, `JetBrains Mono` (to be self-hosted in `T-09`) — SIL OFL 1.1
+- `Fraunces`, `Plus Jakarta Sans`, `JetBrains Mono` (self-hosted in `web/public/fonts/*.woff2`) — SIL OFL 1.1

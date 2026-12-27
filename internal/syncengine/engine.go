@@ -1196,10 +1196,11 @@ func (e *Engine) scanAndPushLocalLocked(ctx context.Context) error {
 		return err
 	}
 
-	// Persist ignored list snapshot.
+	// Persist ignored list snapshot locally and report to hub (best-effort) for Web UI Ignored view.
 	sort.Slice(ignored, func(i, j int) bool { return ignored[i].Path < ignored[j].Path })
 	e.setIgnored(ignored)
 	_ = e.state.SetIgnored(ctx, ignored, e.now())
+	_ = e.client.ReportIgnored(ctx, e.cfg.ClientMode, ignored)
 
 	// Detect Linux case-collision duplicates (two local files with same pathCI, different pathNFC).
 	canonicalByCI, collisionSet := detectCaseCollisions(localItems, trackedByPath)

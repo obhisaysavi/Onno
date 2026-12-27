@@ -384,6 +384,17 @@ func (c *HubClient) SetSyncFolders(ctx context.Context, folders []string) ([]str
 	return res.Folders, nil
 }
 
+// ReportIgnored reports this device's current ignored/skipped local paths and client mode to the hub.
+func (c *HubClient) ReportIgnored(ctx context.Context, clientMode string, items []IgnoredEntry) error {
+	if c.tokenID == "" {
+		return nil
+	}
+	return c.doJSON(ctx, http.MethodPut, fmt.Sprintf("/api/v1/devices/%s/ignored", url.PathEscape(c.tokenID)), map[string]any{
+		"client_mode": clientMode,
+		"ignored":     items,
+	}, nil)
+}
+
 // DownloadStream opens a streaming reader for a remote file (used by onno mount / ReadFile).
 func (c *HubClient) DownloadStream(ctx context.Context, remotePath, entryID string, revNum int) (io.ReadCloser, string, error) {
 	return c.DownloadStreamRange(ctx, remotePath, entryID, revNum, 0)

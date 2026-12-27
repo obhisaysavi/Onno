@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, EyeOff, Folder, Save, X } from 'lucide-react';
-import { api, ApiError, saveTextFile } from '../api/client';
+import { api, ApiError, ReportedIgnoredItem, saveTextFile } from '../api/client';
 import { StatusChip } from './StatusChip';
 
 interface DefaultRule {
@@ -69,6 +69,7 @@ export function IgnoredView() {
   const [savedContent, setSavedContent] = useState('');
   const [revision, setRevision] = useState<number | undefined>(undefined);
   const [folders, setFolders] = useState<string[]>(['/']);
+  const [reportedIgnored, setReportedIgnored] = useState<ReportedIgnoredItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +85,11 @@ export function IgnoredView() {
     setLoading(true);
     setError(null);
     try {
-      const [rootRes] = await Promise.all([api.listEntries('/', undefined, 100)]);
+      const [rootRes, ignoredRes] = await Promise.all([
+        api.listEntries('/', undefined, 100),
+        api.listIgnored().catch(() => ({ items: [] as ReportedIgnoredItem[] })),
+      ]);
+      setReportedIgnored(ignoredRes.items ?? []);
       const dirPaths = ['/', ...(rootRes.entries ?? []).filter((e) => e.is_dir).map((e) => e.path_nfc)];
       setFolders(Array.from(new Set(dirPaths)).sort((a, b) => a.localeCompare(b)));
 
@@ -213,6 +218,55 @@ export function IgnoredView() {
           </button>
         </div>
       )}
+
+      {/* Reported per-device local ignored/skipped paths */}
+      <div className="paper-sheet">
+        <div className="sheet-header">
+          <h2 className="sheet-title">
+            <EyeOff size={18} strokeWidth={1.85} aria-hidden="true" />
+            <span>Skipped &amp; Ignored Local Paths</span>
+            <span className="mono-num">({reportedIgnored.length})</span>
+          </h2>
+          <span className="field-hint">
+            Reported live by connected <code className="doc-inline-code">onno sync</code> devices.
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="sheet-body">
+            <p className="field-hint">Loading reported ignored paths…</p>
+          </div>
+        ) : reportedIgnored.length === 0 ? (
+          <div className="sheet-body">
+            <p className="field-hint">
+              No local skipped or ignored paths reported by connected devices yet.
+            </p>
+          </div>
+        ) : (
+          <table className="file-table" aria-label="Device-reported ignored paths">
+            <thead>
+              <tr>
+                <th>Device</th>
+                <th>Path</th>
+                <th>Rule</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reportedIgnored.map((item, idx) => (
+                <tr key={`${item.device_id}-${item.path}-${idx}`}>
+                  <td>{item.device_name || item.device_id}</td>
+                  <td className="mono-num">{item.path}</td>
+                  <td>
+                    <span className="scope-pill">{item.rule}</span>
+                  </td>
+                  <td className="field-hint">{item.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
 
       {/* Active /.onnoignore editor */}
       <div className="paper-sheet">

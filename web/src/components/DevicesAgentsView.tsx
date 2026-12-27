@@ -240,12 +240,26 @@ export function DevicesAgentsView() {
                 <th>Device</th>
                 <th>Mode</th>
                 <th>Status</th>
-                <th>Connected</th>
+                <th>Last seen</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {devices.map((dev) => (
+              {devices.map((dev) => {
+                const modeLabel =
+                  dev.client_mode === 'mount'
+                    ? 'Virtual mount'
+                    : dev.client_mode === 'sync'
+                      ? 'Sync folder'
+                      : 'Paired (not yet synced)';
+                const statusKind = dev.online ? 'synced' : 'cloud';
+                const statusLabel = dev.online
+                  ? 'Online'
+                  : dev.last_seen_at
+                    ? 'Idle'
+                    : 'Waiting for first sync';
+                const activityTs = dev.last_seen_at || dev.created_at;
+                return (
                 <tr key={dev.id}>
                   <td>
                     <div style={{ fontWeight: 600 }}>
@@ -254,13 +268,13 @@ export function DevicesAgentsView() {
                     <div className="field-hint mono-num">{formatGrantScope(dev.grants)}</div>
                   </td>
                   <td>
-                    <span className="scope-pill">Sync folder &amp; Mount</span>
+                    <span className="scope-pill">{modeLabel}</span>
                   </td>
                   <td>
-                    <StatusChip kind="synced" label="Connected" />
+                    <StatusChip kind={statusKind} label={statusLabel} />
                   </td>
-                  <td className="mono-num" title={dev.created_at}>
-                    {formatRelativeTime(dev.created_at)}
+                  <td className="mono-num" title={activityTs}>
+                    {formatRelativeTime(activityTs)}
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <div className="inline-actions" style={{ justifyContent: 'flex-end' }}>
@@ -283,7 +297,8 @@ export function DevicesAgentsView() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}

@@ -69,9 +69,9 @@ test('T-09 end-to-end: setup, auth, files browser, upload, search, keyboard, the
     await page.getByLabel('Password', { exact: true }).fill('toast-and-ink-2026!');
     await page.getByRole('button', { name: 'Create admin account' }).click();
 
-    // 2. Empty Files Browser state
+    // 2. Empty Files Browser state (must not render fake hardcoded "Synced locally" label)
     await expect(page.getByRole('heading', { name: 'This folder is empty' })).toBeVisible();
-    await expect(page.getByText('Synced locally')).toBeVisible();
+    await expect(page.getByText('Synced locally')).toHaveCount(0);
 
     // 3. Create folder via modal
     await page.getByRole('button', { name: 'New folder' }).first().click();

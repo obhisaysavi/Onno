@@ -208,7 +208,27 @@ func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tokens": tokens})
+	type tokenView struct {
+		store.Token
+		LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
+		ClientMode string     `json:"client_mode,omitempty"`
+		Online     bool       `json:"online"`
+	}
+	now := s.now()
+	views := make([]tokenView, 0, len(tokens))
+	s.activityMu.RLock()
+	for _, t := range tokens {
+		v := tokenView{Token: t}
+		if act, ok := s.deviceActivity[t.ID]; ok && !act.LastSeenAt.IsZero() {
+			ts := act.LastSeenAt
+			v.LastSeenAt = &ts
+			v.ClientMode = act.ClientMode
+			v.Online = now.Sub(ts) <= 2*time.Minute
+		}
+		views = append(views, v)
+	}
+	s.activityMu.RUnlock()
+	writeJSON(w, http.StatusOK, map[string]any{"tokens": views})
 }
 
 func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
@@ -287,6 +307,106 @@ func (s *Server) handleSetDeviceSyncFolders(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"folders": folders})
+}
+
+func (s *Server) now() time.Time {
+	if s.cfg.Clock != nil {
+		return s.cfg.Clock().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (s *Server) recordDeviceSeen(p *auth.Principal, clientMode string) {
+	if p == nil || p.Token == nil || p.Token.TokenType != store.TokenTypeDevice {
+		return
+	}
+	s.activityMu.Lock()
+	defer s.activityMu.Unlock()
+	rec, ok := s.deviceActivity[p.Token.ID]
+	if !ok {
+		rec = &deviceActivityRecord{
+			TokenID:    p.Token.ID,
+			UserID:     p.User.ID,
+			DeviceName: p.Token.DeviceName,
+		}
+		s.deviceActivity[p.Token.ID] = rec
+	}
+	rec.LastSeenAt = s.now()
+	if clientMode != "" {
+		rec.ClientMode = clientMode
+	}
+}
+
+func (s *Server) handleSetDeviceIgnored(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	deviceID := r.PathValue("id")
+	if p.Token == nil || p.Token.TokenType != store.TokenTypeDevice || p.Token.ID != deviceID {
+		if !p.IsAdminSession() {
+			writeError(w, http.StatusForbidden, "forbidden", "only the owning device or admin may update ignored paths", nil)
+			return
+		}
+	}
+	var req struct {
+		ClientMode string              `json:"client_mode,omitempty"`
+		Ignored    []DeviceIgnoredItem `json:"ignored"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "invalid JSON request body", nil)
+		return
+	}
+	if len(req.Ignored) > 500 {
+		req.Ignored = req.Ignored[:500]
+	}
+	s.activityMu.Lock()
+	rec, ok := s.deviceActivity[deviceID]
+	if !ok {
+		devName := ""
+		if p.Token != nil {
+			devName = p.Token.DeviceName
+		}
+		rec = &deviceActivityRecord{
+			TokenID:    deviceID,
+			UserID:     p.User.ID,
+			DeviceName: devName,
+		}
+		s.deviceActivity[deviceID] = rec
+	}
+	rec.LastSeenAt = s.now()
+	if req.ClientMode != "" {
+		rec.ClientMode = req.ClientMode
+	}
+	rec.Ignored = append([]DeviceIgnoredItem(nil), req.Ignored...)
+	s.activityMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(req.Ignored)})
+}
+
+func (s *Server) handleListIgnored(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	type reportedIgnored struct {
+		DeviceID   string `json:"device_id"`
+		DeviceName string `json:"device_name"`
+		Path       string `json:"path"`
+		Rule       string `json:"rule"`
+		Reason     string `json:"reason"`
+	}
+	out := make([]reportedIgnored, 0)
+	s.activityMu.RLock()
+	for _, rec := range s.deviceActivity {
+		if rec.UserID != p.User.ID && !p.IsAdminSession() {
+			continue
+		}
+		for _, it := range rec.Ignored {
+			out = append(out, reportedIgnored{
+				DeviceID:   rec.TokenID,
+				DeviceName: rec.DeviceName,
+				Path:       it.Path,
+				Rule:       it.Rule,
+				Reason:     it.Reason,
+			})
+		}
+	}
+	s.activityMu.RUnlock()
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {

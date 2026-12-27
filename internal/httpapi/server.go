@@ -26,6 +26,7 @@ import (
 type ServerConfig struct {
 	Version           string
 	ListenAddr        string
+	ACMEHTTPAddr      string
 	DataDir           string
 	Domain            string
 	BehindProxy       bool
@@ -52,8 +53,26 @@ type Server struct {
 	tlsMu          sync.RWMutex
 	tlsFingerprint string
 	tlsCert        *tls.Certificate
+	activityMu     sync.RWMutex
+	deviceActivity map[string]*deviceActivityRecord
 	logger         *slog.Logger
 	handler        http.Handler
+}
+
+// DeviceIgnoredItem represents a single local ignored/skipped path reported by a connected sync device.
+type DeviceIgnoredItem struct {
+	Path   string `json:"path"`
+	Rule   string `json:"rule"`
+	Reason string `json:"reason"`
+}
+
+type deviceActivityRecord struct {
+	TokenID    string
+	UserID     string
+	DeviceName string
+	ClientMode string
+	LastSeenAt time.Time
+	Ignored    []DeviceIgnoredItem
 }
 
 // NewServer constructs a configured Server ready to serve requests or be tested via httptest.
@@ -126,6 +145,7 @@ func NewServer(st *store.Store, authSvc *auth.Service, cfg ServerConfig) (*Serve
 		trustedProxies: trusted,
 		behindProxy:    cfg.BehindProxy,
 		tlsMode:        mode,
+		deviceActivity: make(map[string]*deviceActivityRecord),
 		logger:         cfg.Logger,
 	}
 	s.mcpHandler = mcp.NewHandler(authSvc, drv, mcp.HandlerOptions{
@@ -195,6 +215,8 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/tokens/{id}", s.requireSession(s.handleRevokeToken))
 	mux.HandleFunc("GET /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleGetDeviceSyncFolders))
 	mux.HandleFunc("PUT /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleSetDeviceSyncFolders))
+	mux.HandleFunc("PUT /api/v1/devices/{id}/ignored", s.requireAuth(s.handleSetDeviceIgnored))
+	mux.HandleFunc("GET /api/v1/ignored", s.requireAuth(s.handleListIgnored))
 
 	// Files, Folders & Chunked Uploads
 	mux.HandleFunc("GET /api/v1/entries", s.requireAuth(s.handleListEntries))
@@ -273,14 +295,33 @@ func (s *Server) Run(ctx context.Context) error {
 
 	errCh := make(chan error, 1)
 
+	var acmeHTTPServer *http.Server
+
 	switch s.tlsMode {
 	case TLSModeAuto:
 		acmeDir := filepath.Join(s.cfg.DataDir, "certs", "acme")
-		tlsCfg, _, err := BuildAutoTLSConfig(s.cfg.Domain, acmeDir)
+		tlsCfg, acmeMgr, err := BuildAutoTLSConfig(s.cfg.Domain, acmeDir)
 		if err != nil {
 			return err
 		}
 		httpSrv.TLSConfig = tlsCfg
+		acmeAddr := strings.TrimSpace(s.cfg.ACMEHTTPAddr)
+		if acmeAddr == "" {
+			acmeAddr = ":80"
+		}
+		if acmeAddr != "off" {
+			acmeHTTPServer = &http.Server{
+				Addr:              acmeAddr,
+				Handler:           acmeMgr.HTTPHandler(nil),
+				ReadHeaderTimeout: 15 * time.Second,
+			}
+			s.logger.Info("starting ACME HTTP-01 challenge & HTTPS redirect listener", "addr", acmeAddr, "domain", s.cfg.Domain)
+			go func() {
+				if err := acmeHTTPServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					s.logger.Warn("ACME HTTP-01 listener exited", "addr", acmeAddr, "err", err)
+				}
+			}()
+		}
 		s.logger.Info("starting hub with auto-TLS", "addr", s.cfg.ListenAddr, "domain", s.cfg.Domain)
 		go func() {
 			errCh <- httpSrv.ListenAndServeTLS("", "")
@@ -345,8 +386,14 @@ func (s *Server) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if acmeHTTPServer != nil {
+			_ = acmeHTTPServer.Shutdown(shutdownCtx)
+		}
 		return httpSrv.Shutdown(shutdownCtx)
 	case err := <-errCh:
+		if acmeHTTPServer != nil {
+			_ = acmeHTTPServer.Close()
+		}
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
