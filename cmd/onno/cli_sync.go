@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/onno-drive/onno/internal/service"
 	"github.com/onno-drive/onno/internal/syncengine"
 )
 
@@ -25,17 +26,20 @@ func runConnect(args []string, stdout, stderr io.Writer) int {
 	pin := fs.String("pin", "", "hub TLS public-key SHA-256 fingerprint pin")
 	syncDir := fs.String("sync-dir", syncengine.DefaultSyncDir(), "local folder to sync")
 	configPath := fs.String("config", syncengine.DefaultConfigPath(), "path to client config file")
+	installService := fs.Bool("install-service", false, "register an auto-start OS service for onno sync")
+	serviceDir := fs.String("service-dir", "", "override OS service definition directory (used with --install-service)")
 	reordered := reorderFlagsFirst(args, map[string]bool{
-		"code":     true,
-		"pin":      true,
-		"sync-dir": true,
-		"config":   true,
+		"code":        true,
+		"pin":         true,
+		"sync-dir":    true,
+		"config":      true,
+		"service-dir": true,
 	})
 	if err := fs.Parse(reordered); err != nil {
 		return 2
 	}
 	if fs.NArg() < 1 || strings.TrimSpace(*code) == "" {
-		_, _ = fmt.Fprintln(stderr, "Usage: onno connect <hub-url> --code <code> [--pin <sha256>] [--sync-dir <dir>] [--config <path>]")
+		_, _ = fmt.Fprintln(stderr, "Usage: onno connect <hub-url> --code <code> [--pin <sha256>] [--sync-dir <dir>] [--config <path>] [--install-service]")
 		return 2
 	}
 
@@ -61,6 +65,27 @@ func runConnect(args []string, stdout, stderr io.Writer) int {
 	_, _ = fmt.Fprintf(stdout, "Connected device %q to %s\n", cfg.DeviceName, cfg.HubURL)
 	_, _ = fmt.Fprintf(stdout, "Sync folder: %s\n", cfg.SyncDir)
 	_, _ = fmt.Fprintln(stdout, "Note: Onno provides eventual file-level sync (not POSIX file locking or live database hosting).")
+
+	if *installService {
+		mgr, err := service.NewManager(service.ManagerOptions{
+			ServiceRoot: *serviceDir,
+		})
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "onno connect: init service manager: %v\n", err)
+			return 1
+		}
+		svcPath, err := mgr.Install(ctx, service.Spec{
+			Role: service.RoleSync,
+			Args: []string{"sync", "--config", *configPath, "--sync-dir", cfg.SyncDir},
+		})
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "onno connect: install sync service: %v\n", err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "Installed Onno sync auto-start service: %s\n", svcPath)
+		return 0
+	}
+
 	_, _ = fmt.Fprintln(stdout, "Run `onno sync` to start syncing.")
 	return 0
 }

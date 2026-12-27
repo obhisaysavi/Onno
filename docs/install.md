@@ -1,0 +1,143 @@
+# Installing & Running Onno
+
+Onno ships as a single static Go binary (`onno`, `CGO_ENABLED=0`) containing the hub server, embedded Web UI, desktop sync daemon, virtual drive mounter, CLI, and MCP stdio bridge.
+
+> **Important limitation (no POSIX locking)**: Onno provides **eventual file-level sync**, not POSIX file locking or live database hosting. Do not place active SQLite/Postgres data directories or live VM disk images inside a synced or mounted Onno folder.
+
+---
+
+## 1. One-Command Installation
+
+Every installer verifies the downloaded binary's SHA-256 digest against `SHA256SUMS` before installing and aborts on any mismatch.
+
+### Linux & macOS (`amd64`, `arm64`)
+```sh
+curl -fsSL https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.sh | sh
+```
+Optional flags:
+- `--with-mount-deps`: installs `fuse3` on Linux (macOS uses built-in loopback NFSv3 with zero extra dependencies).
+- `--install-dir <dir>`: overrides default `~/.local/bin`.
+- `--version <vX.Y.Z>`: pins a specific release version.
+
+### Windows (`amd64`, `arm64`)
+```powershell
+irm https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.ps1 | iex
+```
+Or download `scripts/install.ps1` and run:
+```powershell
+.\scripts\install.ps1 -WithMountDeps
+```
+`-WithMountDeps` installs **WinFsp** (`winget install -e --id WinFsp.WinFsp`), used under the **WinFsp FLOSS Exception** (compatible with Onno's Apache-2.0 licence) solely for `onno mount`.
+
+### Docker Hub (Multi-Arch `linux/amd64`, `linux/arm64`)
+```sh
+docker build -t onno:local .
+docker run -d \
+  --name onno-hub \
+  -p 8080:8080 \
+  -v onno-data:/data \
+  onno:local
+```
+- The container serves the Hub HTTP API, MCP Streamable HTTP (`/mcp`), and embedded Web UI on port `8080` (`--behind-proxy`).
+- Built-in `HEALTHCHECK` probes `http://127.0.0.1:8080/api/v1/health` via `onno healthcheck`.
+- On first launch, check container logs (`docker logs onno-hub`) for the one-time initial setup code.
+
+---
+
+## 2. Unsigned Binaries: macOS Gatekeeper & Windows SmartScreen
+
+Onno is an open-source project and does **not** purchase paid OS code-signing certificates. Always verify the binary's SHA-256 checksum against `SHA256SUMS` before running.
+
+### Windows SmartScreen
+When downloading `onno-windows-amd64.exe` or `onno-windows-arm64.exe` through a web browser (which attaches a Mark-of-the-Web `Zone.Identifier` stream), Windows Defender SmartScreen displays:
+
+> **"Windows protected your PC — Microsoft Defender SmartScreen prevented an unrecognized app from starting. Running this app might put your PC at risk."** (`Publisher: Unknown publisher`)
+
+**Workarounds:**
+1. **Recommended**: Use `scripts/install.ps1`, which verifies SHA-256 and runs `Unblock-File` automatically.
+2. **Manual GUI**: Click **More info** -> verify the filename and SHA-256 against `SHA256SUMS` -> click **Run anyway**.
+3. **Manual PowerShell**:
+   ```powershell
+   Get-FileHash .\onno-windows-amd64.exe -Algorithm SHA256
+   Unblock-File -Path .\onno-windows-amd64.exe
+   ```
+
+### macOS Gatekeeper
+When downloading `onno-darwin-arm64` or `onno-darwin-amd64` through a web browser (which sets the `com.apple.quarantine` extended attribute), macOS displays:
+- **macOS 13–14**: **"“onno” cannot be opened because the developer cannot be verified."**
+- **macOS 15 (Sequoia)**: **"“onno” Not Opened — Apple could not verify “onno” is free of malware that may harm your Mac or compromise your privacy."**
+
+**Workarounds:**
+1. **Recommended**: Use `scripts/install.sh` (`curl` downloads do not receive `com.apple.quarantine`, and the script clears it if present).
+2. **Manual Terminal**:
+   ```sh
+   shasum -a 256 ./onno-darwin-arm64
+   xattr -d com.apple.quarantine ./onno-darwin-arm64
+   chmod +x ./onno-darwin-arm64
+   ```
+3. **System Settings GUI**: Open **System Settings -> Privacy & Security -> Security**, find the blocked `onno` notice, and click **Open Anyway**.
+
+---
+
+## 3. Mount Dependencies (`onno mount`)
+
+| OS | Driver | Prerequisite | Elevation |
+| :--- | :--- | :--- | :--- |
+| **Linux** (`amd64`, `arm64`) | FUSE3 (`/dev/fuse`) | `sudo apt-get install -y fuse3` or `sudo dnf install -y fuse3` | One-time `sudo` for `fuse3`; `onno mount` runs unelevated |
+| **macOS** (`arm64`, `amd64`) | Loopback NFSv3 (no kext) | None (built into macOS 13+) | None |
+| **Windows** (`amd64`, `arm64`) | WinFsp DLL (FLOSS exception) | `winget install -e --id WinFsp.WinFsp` | One-time UAC for WinFsp MSI; `onno mount` runs unelevated |
+
+If you prefer not to install a virtual filesystem driver, `onno sync` provides a standard local sync folder on all platforms with zero kernel dependencies.
+
+---
+
+## 4. Auto-Start OS Services
+
+Onno registers native user-level auto-start services that survive reboots:
+- **Linux**: systemd user unit (`~/.config/systemd/user/onno-<role>.service`, or `/etc/systemd/system/...` with `--system`)
+- **macOS**: LaunchAgent plist (`~/Library/LaunchAgents/io.onno.<role>.plist`)
+- **Windows**: Scheduled Task XML (`%LOCALAPPDATA%\onno\services\onno-<role>.xml`, registered via `schtasks` on logon with `LeastPrivilege`)
+
+```sh
+# Hub server auto-start
+onno hub install-service --listen 127.0.0.1:8443 --data-dir ~/.onno
+onno hub uninstall-service
+
+# Connect machine + register sync daemon auto-start
+onno connect https://hub.example.com --code <10-min-code> --install-service
+
+# Register virtual drive mount auto-start
+onno mount ~/OnnoDrive --install-service
+```
+
+---
+
+## 5. Upgrading & Uninstalling
+
+### Upgrade (SHA-256 Verified)
+```sh
+onno upgrade
+# Or pin a version / custom mirror:
+onno upgrade --version v0.2.0
+```
+`onno upgrade` downloads `SHA256SUMS` and the target binary, verifies the exact SHA-256 digest before touching the existing executable (aborting immediately on mismatch), swaps the binary atomically, and restarts any installed Onno services.
+
+### Uninstall (Preserves Data by Default)
+```sh
+# Stops services, unmounts active drives, removes binary & service files.
+# Keeps ~/.onno data and synced files intact:
+onno uninstall
+
+# Permanently remove hub data, client config, and mount cache as well:
+onno uninstall --purge-data
+```
+
+---
+
+## 6. Verification Status (`UNVERIFIED` Targets)
+
+Targets that cannot be executed on a single local host are tracked explicitly in `state.md`:
+- Live OS kernel mounts (Linux FUSE3, macOS loopback NFSv3, Windows WinFsp `amd64`/`arm64`)
+- Live macOS Gatekeeper dialog and macOS LaunchAgent / Linux systemd live reboot tests
+- Windows `arm64` runtime execution
+- Multi-arch Docker live container execution (when local Docker daemon is unavailable)
