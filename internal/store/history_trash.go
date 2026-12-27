@@ -416,7 +416,17 @@ func (s *Store) EmptyTrash(ctx context.Context) (int64, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM entries_fts WHERE entry_id IN (SELECT id FROM entries WHERE deleted_at IS NOT NULL)`); err != nil {
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM entries_fts
+		WHERE rowid IN (
+			SELECT fts_rowid FROM fts_rowid_map
+			WHERE entry_id IN (SELECT id FROM entries WHERE deleted_at IS NOT NULL)
+		)`); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM fts_rowid_map
+		WHERE entry_id IN (SELECT id FROM entries WHERE deleted_at IS NOT NULL)`); err != nil {
 		return 0, err
 	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE deleted_at IS NOT NULL`)

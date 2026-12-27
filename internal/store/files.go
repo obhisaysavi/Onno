@@ -1396,16 +1396,25 @@ func (s *Store) SoftDeleteEntry(ctx context.Context, entryID string, expectedRev
 
 	if entry.IsDir {
 		prefixCI := entry.PathCI + "/"
+		likePattern := escapeLike(prefixCI) + "%"
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM entries_fts
+			WHERE rowid IN (
+				SELECT fts_rowid FROM fts_rowid_map
+				WHERE entry_id IN (SELECT id FROM entries WHERE deleted_at IS NULL AND path_ci LIKE ? ESCAPE '\')
+			)`, likePattern); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM fts_rowid_map
 			WHERE entry_id IN (SELECT id FROM entries WHERE deleted_at IS NULL AND path_ci LIKE ? ESCAPE '\')`,
-			escapeLike(prefixCI)+"%"); err != nil {
+			likePattern); err != nil {
 			return nil, err
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE entries SET deleted_at = ?, is_conflict = 0, updated_at = ?
 			WHERE deleted_at IS NULL AND path_ci LIKE ? ESCAPE '\'`,
-			nowStr, nowStr, escapeLike(prefixCI)+"%"); err != nil {
+			nowStr, nowStr, likePattern); err != nil {
 			return nil, err
 		}
 	}

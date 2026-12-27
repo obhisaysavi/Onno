@@ -63,11 +63,19 @@ func (s *Store) RunRetention(ctx context.Context, retentionDays int) (RetentionS
 	}
 	stats.PrunedRevisions, _ = res.RowsAffected()
 
-	// 2. Prune expired trash entries (and remove their FTS rows).
+	// 2. Prune expired trash entries (and remove their FTS rows + rowid map).
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM entries_fts
-		WHERE entry_id IN (SELECT id FROM entries WHERE deleted_at IS NOT NULL AND deleted_at < ?)`, cutoffStr); err != nil {
+		WHERE rowid IN (
+			SELECT fts_rowid FROM fts_rowid_map
+			WHERE entry_id IN (SELECT id FROM entries WHERE deleted_at IS NOT NULL AND deleted_at < ?)
+		)`, cutoffStr); err != nil {
 		return RetentionStats{}, fmt.Errorf("store: prune trash fts: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM fts_rowid_map
+		WHERE entry_id IN (SELECT id FROM entries WHERE deleted_at IS NOT NULL AND deleted_at < ?)`, cutoffStr); err != nil {
+		return RetentionStats{}, fmt.Errorf("store: prune trash fts map: %w", err)
 	}
 	res, err = tx.ExecContext(ctx, `DELETE FROM entries WHERE deleted_at IS NOT NULL AND deleted_at < ?`, cutoffStr)
 	if err != nil {
