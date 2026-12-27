@@ -21,10 +21,11 @@ Before implementing the main application, run a standalone proof-of-concept acro
 - **Hub `instance_id`**: Random UUID generated on initial hub setup and stored in DB metadata. `onno restore` **must rotate `instance_id`** so all clients detect backup restoration and perform a full rescan rather than trusting stale cursors.
 - **Schema migrations**: Before applying any database migration on startup, the hub automatically creates a timestamped backup of the SQLite database.
 - **Core tables (logical model)**:
-  - `hub_meta` (`instance_id`, `schema_version`, configurable admin settings: retention days, max file size, disk reserve, rate limits, S3 LRU cap)
-  - `users` (`id`, `username`, `password_hash`, `role` [`admin`|`member`], `disabled_at`, `password_changed_at`)
-  - `invites` (`id`, `token_hash`, `username_hint`, `expires_at` [7 days], `used_at`)
-  - `sessions` (`id`, `user_id`, `token_hash`, `expires_at`, `revoked_at`)
+  - `hub_meta` (`instance_id`, `schema_version`, configurable admin settings: retention days, max file size, disk reserve, rate limits, S3 LRU cap, plus `host_name` and `sharing` config: `mode` [`off`|`lan`|`tailscale`|`domain`], `listen_addr`, `domain`, `public_url`)
+  - `users` (`id`, `username`, `password_hash` [empty for passwordless owner], `role` [`admin`|`member`], `disabled_at`, `password_changed_at`)
+  - `login_links` (`id`, `code_hash`, `user_id`, `purpose` [`open`|`phone`], `expires_at` [5 min], `used_at`, `created_at`) — single-use short-lived links for `onno open` and phone QR codes
+  - `join_invites` (`id`, `code_hash`, `name`, `grants_json`, `status` [`pending_claim`|`pending_approval`|`approved`|`rejected`], `device_name`, `device_os`, `claim_secret_hash`, `issued_token_id`, `issued_token_enc` [ephemeral in-memory/one-time delivery cleared on pickup], `expires_at` [24 hours], `claimed_at`, `decided_at`, `created_at`)
+  - `sessions` (`id`, `user_id`, `token_hash`, `csrf_token`, `label`, `last_seen_at`, `expires_at`, `revoked_at`)
   - `user_folder_grants` (`user_id`, `path_prefix`, `mode` [`read`|`write`])
   - `tokens` (`id`, `user_id`, `token_type` [`device`|`agent`|`api`], `actor_type` [`person`|`agent`], `actor_name`, `device_name`, `token_hash`, `expires_at`, `revoked_at`)
   - `token_folder_grants` (`token_id`, `path_prefix`, `mode` [`read`|`write`])
@@ -79,9 +80,11 @@ Before implementing the main application, run a standalone proof-of-concept acro
 - One internal Go engine handles remote delta polling/SSE, local state DB (SQLite), chunk transfer queue (capped at **8 concurrent transfers per device**), conflict handling, and `.onnoignore` evaluation.
 - `onno sync` binds the engine to a local directory with `fsnotify` + periodic full rescans.
 - `onno mount` binds the same engine to a virtual filesystem adapter (FUSE3 / loopback NFS / WinFsp) backed by a bounded local LRU read cache (default **2 GiB**, configurable) and persistent offline writeback queue (which refuses new offline writes cleanly with `ENOSPC` / clear error before breaching local disk reserve).
+- **Loopback-only default & sharing listener**: By default, the hub binds strictly to loopback (`http://127.0.0.1:<port>`) and validates `Host` and `Origin` headers on every request so other websites cannot reach the local hub. When the owner turns sharing on (`lan`, `tailscale`, or `domain`), the hub activates its network listener with TLS (self-signed SPKI-pinned for LAN, Tailscale HTTPS/pinned TLS, or Let's Encrypt ACME for custom domain) and shuts it down cleanly if sharing is turned off.
 - **OS services & lifecycle**:
-  - Installers bundle or auto-install mount dependencies (FUSE3 / WinFsp) where licences allow and verify SHA-256 checksums.
-  - `onno hub install-service`, `onno connect`, and `onno mount <mountpoint> --install-service` register auto-start services after reboot (systemd unit on Linux, LaunchAgent/LaunchDaemon on macOS, Windows Service / scheduled startup task on Windows).
+  - One installer script for Windows (`scripts/install.ps1`) and one for macOS/Linux (`scripts/install.sh`) verifying SHA-256 checksums and registering an auto-start service surviving reboot.
+  - `onno setup` initializes the owner account automatically, stores credentials in OS keychain (`0600` fallback), starts/connects the local hub, and opens the Web UI via `onno open`.
+  - Joined PCs (`onno join`) never run their own hub; they talk solely to the host hub.
   - `onno upgrade` verifies SHA-256 checksums before replacing the binary and restarting services.
   - `onno uninstall` cleanly stops services, unmounts active drives, removes binaries/service definitions, and preserves user data unless `--purge-data` is passed.
 

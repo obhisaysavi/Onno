@@ -38,7 +38,7 @@ Every scenario below must pass end-to-end before release:
 - **FR-10 (Conflicts)**: Non-overlapping edits on eligible text files from sync/mount clients auto-merge on the hub; overlapping/ineligible sync/mount conflicts preserve both copies; HTTP API, MCP, and Web Editor stale writes return `409 Conflict` with diff info. Unresolved conflict flags can be resolved from Web UI, CLI, and MCP (by deleting, moving, or marking resolved).
 
 ### 3.3 Web Application
-- **FR-11 (Screens)**: Files browser (including chunked file upload and download), file preview & text editor (with diff view on `409 Conflict`), version history & restore, trash, devices & agents (including per-device selective sync folders), tokens, ignored files view, and settings.
+- **FR-11 (Screens)**: First-run checklist (Connect your agent, Add your files with drag-drop + CLI mirror, Share with another PC), Files browser (including chunked file/folder upload and download), file preview & text editor (with diff view on `409 Conflict`), version history & restore, trash, conflicts, **Things to try**, **Tools**, **Sharing & Devices** (turn sharing on/off, pending join approvals, invite commands & phone QR code, manage people/devices/agents, per-device selective sync folders), ignored files view, and settings (including session management and revocation).
 - **FR-12 (Preview & edit scope)**:
   - Inline preview: plain text, code, sanitized Markdown, safe images (`png`, `jpeg`, `webp`, `gif`, `avif`), audio, video, and PDFs (via bundled PDF.js with script execution disabled).
   - **HTML and SVG**: preview as **source text only** (never rendered); raw download served as attachment with `nosniff`.
@@ -48,8 +48,12 @@ Every scenario below must pass end-to-end before release:
 - **FR-13 (UX & accessibility)**: Plain language (no unnecessary jargon), full keyboard navigation, WCAG 2.1 AA readable contrast (`>= 4.5:1` normal text, `>= 3:1` large text/UI components), light and dark themes, phone-width responsive layout, and explicit visual states for `synced`, `syncing`, `offline`, `conflict`, `empty`, `loading`, and `error`. Visual styling is defined in `spec/06-ui-design.md`.
 
 ### 3.4 Onboarding, Packaging & Platforms
-- **FR-14 (First run)**: First hub launch prints a one-time setup code to stdout/logs; creating the initial admin account requires this code. Admin adds members via invite links (no email server required).
-- **FR-15 (One-command connect)**: Hub UI generates a copy-paste `onno connect` command carrying a **single-use code expiring in 10 minutes** (not a raw bearer token). The client exchanges the code for a token and stores it securely. Cloud agents with static config receive a scoped bearer token shown once, plus ready-to-paste MCP config snippets (stdio and Streamable HTTP).
+- **FR-14 (Plug-and-play host setup & passwordless auth)**: No OAuth, consent screen, or password anywhere. Running `onno setup` creates the single owner automatically, stores the owner credential in the OS keychain (`0600` file fallback), registers/starts the local loopback hub (`127.0.0.1:<port>`), and opens the Web UI via a single-use, short-lived login link. `onno open` opens the Web UI with a fresh single-use link; web sessions are revocable. Each AI agent gets its own scoped, revocable token automatically (agents can never delete permanently).
+- **FR-15 (One-line agent setup & approval-based sharing)**:
+  - One source `prompt.md` (served from GitHub and `http://127.0.0.1:<port>/prompt.md`, versioned, zero secrets) lets any AI agent install (after asking), run `onno setup`, configure `onno mcp` (stdio), and verify with a read-only call.
+  - Hub listens on loopback only until the owner turns sharing on (`Same network` with pinned self-signed TLS, `Tailscale`, or `My own domain`).
+  - **Invite & Join**: Owner creates a 24-hour single-use invite (name, folders, read or read-and-write) via Web UI ("Add a person or PC") or `onno invite`, producing copy-paste commands for Windows and macOS/Linux (zero long-lived token in the command). The other PC runs `onno join`, confirms the host name, and waits until the host clicks **Approve** or **Reject** (zero access before approval). Joined PCs do not run their own hub. Phones join via a single-use QR code (with a warning in self-signed mode).
+  - **Backup to cloud-synced folder**: No Google Drive storage backend; users may direct `onno backup <dest>` into any cloud-synced folder (Google Drive, OneDrive, iCloud, Dropbox) and restore with `onno restore`.
 - **FR-16 (Supported platforms)**:
   - Desktop/CLI/Hub binaries: Windows 10/11 (`amd64`, `arm64`), macOS 13+ (`arm64`, `amd64`), Linux (`amd64`, `arm64`).
   - Container: Docker multi-arch image (`linux/amd64`, `linux/arm64`) for hub.
@@ -69,7 +73,8 @@ The following are explicitly excluded from Onno and must not be partially implem
 - Billing, subscriptions, seat licensing, and multiple organisations/tenants
 - Native iOS or Android apps
 - Multi-hub federation or peer-to-peer (P2P) sync
-- OIDC, SAML, SSO, LDAP, or email notifications / password-reset emails
+- OIDC, SAML, SSO, LDAP, OAuth, passwords, member password accounts, or email notifications / password-reset emails
+- Google Drive or proprietary cloud-drive storage backends (use `onno backup` into a cloud-synced folder instead)
 - Zero-knowledge end-to-end encryption (E2EE) or hub-managed encryption at rest
 - OS placeholder / Files-On-Demand hydration
 - POSIX file locking or live database hosting over sync/mount

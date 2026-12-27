@@ -129,7 +129,28 @@ onno mount ~/OnnoDrive --install-service
 
 ---
 
-## 5. Upgrading & Uninstalling
+## 5. Backups to a Cloud-Synced Folder (Google Drive, OneDrive, iCloud, Dropbox)
+
+Onno does **not** include a proprietary Google Drive storage backend. Instead, keep your drive on local disk (or S3) and save consistent, hash-verified backups directly into any cloud-synced desktop folder:
+
+```sh
+# Pause GC, take a consistent SQLite VACUUM INTO snapshot + all referenced blobs:
+onno backup "$HOME/Google Drive/Backups/onno-2026-12-27"
+
+# Windows PowerShell example (OneDrive or Google Drive desktop folder):
+onno backup "$env:USERPROFILE\Google Drive\Backups\onno-2026-12-27"
+```
+
+### Restoring from a Cloud-Synced Backup
+Make sure the cloud client has finished downloading the backup folder locally, then run:
+```sh
+onno restore "$HOME/Google Drive/Backups/onno-2026-12-27" --data-dir ~/.onno
+```
+`onno restore` verifies every chunk and file SHA-256 hash before completing (failing cleanly if any file is corrupted or incomplete) and rotates the hub `instance_id` so connected devices rescan safely.
+
+---
+
+## 6. Upgrading & Uninstalling
 
 ### Upgrade (SHA-256 Verified)
 ```sh

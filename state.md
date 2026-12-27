@@ -3,9 +3,15 @@
 > **First file every new agent must read.** Update this file whenever you claim a ticket, record a decision, hit a blocker, or finish verification. Follow all rules in [AGENTS.md](AGENTS.md).
 
 ## Current Status
-- **Phase**: All 6 post-audit remediation items committed (one commit per item) on `feat/zero-loss-and-device-onboarding` (NOT merged to `main`, NOT published); ready for final fresh acceptance-criterion audit.
-- **Next Action**: Fresh independent agent audit of every acceptance criterion (`T-01`–`T-13` + Items 1–6) as `REAL`, `STUB`, or `UNVERIFIED`, then report back to user. Do NOT merge to `main` or publish.
+- **Phase**: Plug-and-play onboarding & sharing implemented, verified, and reviewed on branch `feat/plug-and-play-onboarding-sharing` (NOT merged to `main`, NOT published, repo remains private).
+- **Next Action**: User review before any one-way doors (making repo public, publishing a tagged release, merging to `main`, or installing drivers). Until a public release is published, the public raw GitHub one-line setup and invite auto-installer URLs will not resolve publicly; local builds work end-to-end.
 - **Active Blockers**: None.
+- **Unverified Platforms/Targets (Plug-and-Play Onboarding & Sharing)**:
+  - Public GitHub raw `prompt.md` and tagged release downloads (`UNVERIFIED`: repo is private and no release is published yet; local build verified end-to-end).
+  - Real second physical PC over LAN/Tailscale/custom domain (`UNVERIFIED`: verified via two isolated client configs/sync dirs against live local hub).
+  - Live AI clients beyond stdio protocol simulation (`OpenCode`, `Claude Code`, `Codex`, `Cursor` live desktop apps `UNVERIFIED`; `onno mcp --agent OpenCode` stdio `initialize`/`get_skill`/`list_dir`/`write_file` verified end-to-end).
+  - macOS & Linux live `onno setup` / `onno open` / `onno join` / installer execution (`UNVERIFIED` locally on Windows host).
+  - Physical iOS Safari & Android Chrome QR scan (`UNVERIFIED`; QR SVG + `?login_code=...` redemption + Playwright `390×844` verified).
 - **Unverified Platforms/Targets** (full list in `spec/readiness-report.md`):
   - **GitHub Actions CI remote status (`.github/workflows/ci.yml`)** (`UNVERIFIED`: aligned `go-version: "1.24.2"` in `6c5d47a` and pushed `feat/zero-loss-and-device-onboarding` at `a8477c1` to `origin`, but repo is private and `gh` CLI is not installed locally, so remote GitHub Actions run logs could not be fetched).
   - **`go test -race` (Linux Docker `golang:1.24`)**: **VERIFIED (`PASS` on all 11 `internal/*` packages + `tests/e2e` + all Go tests in `cmd/onno`)** — ran `docker run --rm golang:1.24 go test -race -p 1 -count=1 ./cmd/... ./internal/... ./web ./tests/...`; zero data races detected (only `TestOpenAPIContractValidBase` failed inside bare `golang:1.24` due to missing `node`; `node scripts/check-openapi.mjs` passed locally 43/43 routes). Windows `-race` remains `UNVERIFIED` (no `gcc`/CGO on Windows host).

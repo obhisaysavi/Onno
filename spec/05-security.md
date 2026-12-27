@@ -4,19 +4,17 @@
 - **Trusted hub model**: The self-hosted hub reads plaintext to perform hub-side 3-way merges, FTS5 full-text search, web previews, and cloud MCP serving.
 - **Explicit non-goals (permanently out of scope)**: Zero-knowledge E2E encryption, hub-managed encryption at rest (use OS disk encryption and/or S3 SSE), OIDC/SSO/LDAP, email-based auth flows.
 
-## 2. Accounts, First-Run & Session Security
-- **First-run setup protection**: On initial launch with an empty database, the hub generates a high-entropy **one-time setup code** and prints it to stdout/logs. `POST /api/v1/setup` requires this code so an exposed fresh hub cannot be claimed by a stranger.
-- **Roles**: `admin` and `member`.
-  - Admin creates members via single-use invite links (TTL **7 days**, no email server required).
-  - Admin grants each member per-folder `read` or `write` permissions.
-  - Admin can reset member passwords; `onno admin reset-password` run locally on the hub host recovers the admin password.
-- **Password storage & rotation**:
-  - Minimum password length: **12 characters**.
-  - Passwords hashed with **Argon2id** (`64 MiB` memory, `3` iterations, `4` threads).
-  - **Concurrency cap**: Password hashing is gated by a bounded semaphore (default **2 concurrent hashes** on 2 GB RAM hosts, configurable via `--max-concurrent-hashes` / `ONNO_MAX_CONCURRENT_HASHES`) so concurrent login/setup bursts cannot exhaust memory.
-  - Changing a user's password immediately invalidates all other active web sessions for that user.
-- **Web sessions**: `HttpOnly; SameSite=Lax` cookies, with `Secure` set whenever served over HTTPS or behind a trusted reverse proxy sending `X-Forwarded-Proto: https` (omitted only on loopback HTTP or explicit `--allow-insecure-http`), plus CSRF protection on all state-changing cookie-authenticated endpoints.
-- **Brute-force protection**: Repeated failed logins trigger **progressive slowdown** rather than hard account lockout (preventing attackers from locking out legitimate users): after **5 consecutive failures** (tracked per IP and per account), enforce delays of `1s`, `2s`, `4s`, `8s`, `16s`, capped at `30s`, resetting after `15 minutes` without failures or upon a successful login.
+## 2. Passwordless Owner Identity, Local Hub & Session Security
+- **Zero passwords / zero OAuth**: Onno uses no passwords, OAuth, or consent screens.
+- **Automatic owner setup**: `onno setup` initializes the single hub owner automatically, mints an owner bearer credential stored in the OS keychain (`0600` file fallback), and opens the Web UI via a single-use short-lived login link (`5 min` TTL).
+- **Loopback-only by default**: The hub binds strictly to `127.0.0.1:<port>` until the owner explicitly turns sharing on. Nothing works without a valid credential (except `GET /prompt.md`, `GET /api/v1/health`, and single-use code redemption endpoints).
+- **Host & Origin validation**: Every HTTP request is checked against allowed `Host` values (loopback hosts + configured sharing hostname/LAN IPs) and `Origin` header (cross-origin browser requests from unrelated websites are rejected with `403 Forbidden`), blocking DNS rebinding and drive-by local-hub attacks.
+- **Web sessions**: `HttpOnly; SameSite=Lax` cookies (with `Secure` on HTTPS/trusted proxy) plus CSRF header on all state-changing cookie-authenticated endpoints. Sessions are listed in Settings and can be revoked individually at any time.
+- **Approval-based sharing invites**:
+  - Owner creates a single-use invite expiring in **24 hours** containing zero long-lived tokens.
+  - Joining PC confirms host name and submits a claim; it receives **zero access** until the host explicitly clicks **Approve** (or runs `onno invites approve <id>`).
+  - Reused, expired, or rejected invite codes fail cleanly. Revoking a device or person cuts access immediately (including active SSE and MCP streams).
+  - Phone QR codes carry a single-use short-lived login link (`5 min` TTL) and warn when self-signed TLS will trigger a browser warning.
 
 ## 3. Tokens, Scoping & Authorization
 - **Token format & storage**:

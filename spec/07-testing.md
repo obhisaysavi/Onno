@@ -72,7 +72,14 @@ Run automated multi-client integration tests against a live hub:
   - `list_dir` and `search_files` paginate (default `50`, max `100`) and enforce `256 KiB` response cap.
   - `resolve_conflict` clears the unresolved conflict flag.
   - Every tool description contains the untrusted-data prompt-injection warning.
-- **Security & TLS verification**:
+- **Plug-and-play onboarding, sharing & security tests**:
+  - `onno setup` creates owner automatically, stores credential in keychain (`0600` fallback), and `onno open` mints a single-use short-lived login link; second redemption or expired link fails (`401`/`403`).
+  - `Host` and `Origin` header checks reject DNS-rebinding hosts and cross-origin browser requests (`403`).
+  - Sharing defaults to loopback-only (`off`); turning sharing on/off updates listener state cleanly.
+  - 24h join invite flow: `info` -> `claim` -> `pending_approval` (zero access before approval) -> host `approve` -> device receives scoped token once -> two-way sync succeeds; reused, expired, and rejected codes all fail; read-only and folder limits enforced; revoking cuts access at once.
+  - MCP `get_skill` tool returns search/read/write/revision/untrusted-data guidance over both HTTP and stdio; agents can never delete permanently.
+  - Cloud-synced folder backup: `onno backup <cloud-folder>/onno-backup` and `onno restore` verified end-to-end.
+  - Fresh agent adversarial pass attacks invite, login-link, and local-hub `Host`/`Origin` paths, and follows `prompt.md` without builder notes.
   - Setup endpoint rejects missing/wrong one-time setup code.
   - Invite link works once and expires after 7 days; `onno admin reset-password` recovers admin account.
   - Repeated failed logins trigger progressive slowdown (`1s -> 30s` after 5 failures) without locking out the valid user; Argon2id hashing concurrency semaphore prevents memory spikes under parallel login bursts.

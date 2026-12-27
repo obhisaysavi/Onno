@@ -212,14 +212,20 @@ Motion is **sparse, tactile, and mechanical** — inspired by index cards and ru
 
 ## 8. Screen-by-Screen Specification (Every Screen in `spec/01-product.md`)
 
-### 8.1 First-Run Setup & Sign-In (`FR-14`)
-- **Layout**: Centered single-column Crust-Tab Paper Sheet (`max-width: 440px`) on the warm dot-grid canvas with the `56px` cat-in-toast logo centered above.
-- **First-Run Flow**:
-  1. Plain-language callout explaining where to find the one-time setup code (`Printed in your hub terminal or Docker logs`).
-  2. Inputs: **Setup code** (monospace input), **Your name**, **Username**, **Password** (with show/hide toggle).
-  3. Primary CTA: `Create admin account`.
-- **Sign-In / Invite Acceptance**: Same centered card; invite links pre-fill the invite banner (`You were invited to join home-hub`) and prompt only for display name + password.
-- **Post-Setup First View**: Optional dismissible "Connect your first device or agent" crust-tab card at top of Files showing the one-command `onno connect` CTA.
+### 8.1 Passwordless Entry, First-Run Checklist & Tabs (`FR-11`, `FR-14`, `FR-15`)
+- **Passwordless Entry**: No password form anywhere. Opening the Web UI via `onno open` or a phone QR code lands on `/auth/link?code=...`, which redeems the single-use link into an `HttpOnly` session and redirects into the app. An unauthenticated visitor sees a centered Crust-Tab Paper Sheet explaining how to run `onno open` on the host (or scan a QR code from the host).
+- **First-Run Checklist** (driven by real hub state, visible on the Home / Getting Started view and dismissible once complete):
+  1. **Connect your agent**: One-click Copy prompt button (`Read http://127.0.0.1:<port>/prompt.md and follow it to connect to Onno.`) + live list of connected agents with revoke controls.
+  2. **Add your files**: Drag-and-drop zone supporting both files and folders with resumable chunked progress, paired side-by-side with the equivalent terminal command (`onno put <path> /<name>`).
+  3. **Share with another PC**: Direct step into turning on sharing and creating a 24h invite.
+- **Additional Workspace Tabs**:
+  - **Things to try**: Plain-language starter workflows and copyable agent prompts.
+  - **Tools**: Live MCP tool list (including `get_skill`), CLI mirror commands, `prompt.md` copy/inspect, and cloud-synced folder backup instructions (`onno backup`).
+- **Sharing & Devices**:
+  - Owner sharing toggle (`Off — this PC only`, `Same network`, `Tailscale`, `My own domain`) with plain-language reachability copy and firewall confirmation notice.
+  - Pending join approval banner (`PC X wants to join` with **Approve** and **Reject** buttons).
+  - "Add a person or PC" modal (name, folders, read or read+write) generating Windows + macOS/Linux commands and a single-use phone QR code (with self-signed TLS browser warning).
+  - People & devices list with last seen, inline folder access editing, and one-click immediate revoke.
 
 ### 8.2 Files Browser (`FR-1`, `FR-2`, `FR-5`, `FR-6`, `FR-9`, `FR-11`, `FR-12`)
 - **Header**: Monospace breadcrumb trail (`Home / research / q4-launch`), Fraunces folder title, selective-sync pill (`Synced locally` or `Cloud-only`), and conflict summary chip when conflicts exist in subtree.
