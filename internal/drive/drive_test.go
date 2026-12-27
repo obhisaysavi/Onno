@@ -105,6 +105,7 @@ func setupDriveTest(t *testing.T, clock func() time.Time) (*store.Store, *blobs.
 	adminP := &auth.Principal{User: *adminUser, IsSession: true}
 
 	drv := NewService(st, bs, authSvc, Options{Clock: clock})
+	t.Cleanup(func() { drv.Close() })
 	return st, bs, authSvc, drv, adminP
 }
 

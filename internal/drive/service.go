@@ -679,6 +679,17 @@ func (s *Service) CommitUpload(ctx context.Context, p *auth.Principal, uploadID,
 
 	ewr, err := s.store.CommitUploadTransaction(ctx, commitParams)
 	if err != nil {
+		var revConflict *store.RevisionConflictError
+		if errors.As(err, &revConflict) && revConflict.CurrentRevision != nil && !sess.ForceConflictCopy &&
+			sess.ClientMode != store.ClientModeSync && sess.ClientMode != store.ClientModeMount {
+			translated := translateStoreErr(err)
+			if ce, ok := translated.(*ConflictError); ok {
+				diffStr, truncated := s.computeConflictDiff(ctx, revConflict.CurrentRevision, revChunks, sess.TotalSize)
+				ce.Diff = diffStr
+				ce.DiffTruncated = truncated
+				return nil, ce
+			}
+		}
 		return nil, translateStoreErr(err)
 	}
 

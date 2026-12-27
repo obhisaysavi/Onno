@@ -16,6 +16,7 @@ import (
 	"github.com/onno-drive/onno/internal/auth"
 	"github.com/onno-drive/onno/internal/blobs"
 	"github.com/onno-drive/onno/internal/drive"
+	"github.com/onno-drive/onno/internal/mcp"
 	"github.com/onno-drive/onno/internal/store"
 	"github.com/onno-drive/onno/web"
 )
@@ -42,6 +43,7 @@ type Server struct {
 	auth           *auth.Service
 	blobs          blobs.BlobStore
 	drive          *drive.Service
+	mcpHandler     *mcp.Handler
 	limiter        *TokenRateLimiter
 	trustedProxies []netip.Prefix
 	behindProxy    bool
@@ -122,6 +124,14 @@ func NewServer(st *store.Store, authSvc *auth.Service, cfg ServerConfig) (*Serve
 		tlsMode:        mode,
 		logger:         cfg.Logger,
 	}
+	s.mcpHandler = mcp.NewHandler(authSvc, drv, mcp.HandlerOptions{
+		Version:     cfg.Version,
+		RateLimiter: s.limiter,
+		Clock:       cfg.Clock,
+		ClientIPFn:  s.clientIP,
+	})
+	authSvc.OnTokenRevoked(s.mcpHandler.RevokeToken)
+	authSvc.OnUserDisabled(s.mcpHandler.RevokeUser)
 	s.handler = s.buildHandler()
 	return s, nil
 }
@@ -186,6 +196,9 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/search", s.requireAuth(s.handleSearch))
 	mux.HandleFunc("GET /api/v1/changes", s.requireAuth(s.handleListChanges))
 	mux.HandleFunc("GET /api/v1/events", s.requireAuth(s.handleEventsSSE))
+
+	// MCP Streamable HTTP endpoint (T-06)
+	mux.Handle("/mcp", s.mcpHandler)
 
 	// Admin endpoints
 	mux.HandleFunc("GET /api/v1/admin/settings", s.requireAdmin(s.handleGetSettings))
