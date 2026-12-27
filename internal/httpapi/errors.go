@@ -88,6 +88,12 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invite_invalid", "invite is invalid, expired, or already used", nil)
 	case errors.Is(err, auth.ErrConnectInvalid):
 		writeError(w, http.StatusBadRequest, "connect_code_invalid", "connect code is invalid, expired, or already used", nil)
+	case errors.Is(err, auth.ErrLoginLinkInvalid):
+		writeError(w, http.StatusUnauthorized, "login_link_invalid", "login link is invalid, expired, or already used", nil)
+	case errors.Is(err, auth.ErrJoinInviteInvalid):
+		writeError(w, http.StatusBadRequest, "join_invite_invalid", "invite code is invalid, expired, or already used", nil)
+	case errors.Is(err, auth.ErrJoinInviteRejected):
+		writeError(w, http.StatusForbidden, "join_invite_rejected", "join request was rejected by the host", nil)
 	case errors.Is(err, blobs.ErrInsufficientStorage), errors.Is(err, drive.ErrInsufficientStorage):
 		writeError(w, http.StatusInsufficientStorage, "insufficient_storage", err.Error(), nil)
 	case errors.Is(err, drive.ErrFileTooLarge):

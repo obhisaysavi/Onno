@@ -14,6 +14,7 @@ param(
     [ValidateSet("", "amd64", "arm64")]
     [string]$Arch = "",
     [switch]$WithMountDeps,
+    [switch]$InstallService,
     [switch]$NoPathUpdate
 )
 
@@ -137,6 +138,11 @@ try {
         } else {
             Write-Host "winget not found. Download WinFsp from https://winfsp.dev/rel/ to enable 'onno mount'."
         }
+    }
+
+    if ($InstallService) {
+        Write-Host "Registering Onno background hub service (survives reboot)..."
+        & $targetExe hub install-service --listen 127.0.0.1:8443 --local-http
     }
 
     Write-Host "Note: Onno provides eventual file-level sync (not POSIX file locking or live database hosting)."

@@ -235,6 +235,44 @@ INSERT OR REPLACE INTO fts_rowid_map (entry_id, fts_rowid)
 SELECT entry_id, rowid FROM entries_fts;
 `,
 	},
+	{
+		version: 5,
+		name:    "plug_and_play_onboarding_sharing",
+		sql: `
+ALTER TABLE sessions ADD COLUMN label TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN last_seen_at TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS login_links (
+	id TEXT PRIMARY KEY,
+	code_hash TEXT NOT NULL UNIQUE,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	purpose TEXT NOT NULL DEFAULT 'open' CHECK (purpose IN ('open', 'phone')),
+	label TEXT NOT NULL DEFAULT '',
+	expires_at TEXT NOT NULL,
+	used_at TEXT,
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_links_expires_at ON login_links(expires_at);
+
+CREATE TABLE IF NOT EXISTS join_invites (
+	id TEXT PRIMARY KEY,
+	code_hash TEXT NOT NULL UNIQUE,
+	name TEXT NOT NULL,
+	grants_json TEXT NOT NULL DEFAULT '[]',
+	status TEXT NOT NULL DEFAULT 'pending_claim' CHECK (status IN ('pending_claim', 'pending_approval', 'approved', 'rejected')),
+	device_name TEXT NOT NULL DEFAULT '',
+	device_os TEXT NOT NULL DEFAULT '',
+	claim_secret_hash TEXT NOT NULL DEFAULT '',
+	issued_token_id TEXT NOT NULL DEFAULT '',
+	expires_at TEXT NOT NULL,
+	claimed_at TEXT,
+	decided_at TEXT,
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_join_invites_status ON join_invites(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_join_invites_claim_secret ON join_invites(claim_secret_hash) WHERE claim_secret_hash != '';
+`,
+	},
 }
 
 // LatestSchemaVersion returns the highest built-in schema migration version.

@@ -74,7 +74,7 @@ func uploadFileViaHTTP(t *testing.T, h http.Handler, bearer, remotePath string, 
 	_ = json.Unmarshal(initRes.Body.Bytes(), &initBody)
 
 	for _, idx := range initBody.MissingChunks {
-		req := httptest.NewRequest(http.MethodPut, "/api/v1/uploads/"+initBody.UploadID+"/chunks/0", bytes.NewReader(data))
+		req := httptest.NewRequest(http.MethodPut, "http://127.0.0.1/api/v1/uploads/"+initBody.UploadID+"/chunks/0", bytes.NewReader(data))
 		req.Header.Set("Authorization", "Bearer "+bearer)
 		req.Header.Set("X-Chunk-SHA256", chunkHash)
 		rec := httptest.NewRecorder()
@@ -118,7 +118,7 @@ func TestHTTPFilesCRUDRangeNosniffAndSafeContentDisposition(t *testing.T) {
 	uploadFileViaHTTP(t, h, bearer, "/docs/reports/evil.svg", svgData)
 
 	// 3. HTTP Range request on notes.txt -> 206 Partial Content + nosniff + inline (no attachment).
-	rangeReq := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?path=/docs/reports/notes.txt", nil)
+	rangeReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/files/content?path=/docs/reports/notes.txt", nil)
 	rangeReq.Header.Set("Authorization", "Bearer "+bearer)
 	rangeReq.Header.Set("Range", "bytes=10-19")
 	rangeRec := httptest.NewRecorder()
@@ -138,7 +138,7 @@ func TestHTTPFilesCRUDRangeNosniffAndSafeContentDisposition(t *testing.T) {
 
 	// 4. HTML and SVG MUST force Content-Disposition: attachment AND X-Content-Type-Options: nosniff!
 	for _, p := range []string{"/docs/reports/evil.html", "/docs/reports/evil.svg"} {
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?path="+p, nil)
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/files/content?path="+p, nil)
 		req.Header.Set("Authorization", "Bearer "+bearer)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -324,7 +324,7 @@ func TestHTTPFullUploadDownloadAgainstS3Backend(t *testing.T) {
 		t.Fatalf("unexpected sha256: %s", meta.SHA256)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?path=/s3/hello.txt", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/files/content?path=/s3/hello.txt", nil)
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

@@ -254,16 +254,37 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = eng.Close() }()
 
+	cfg, _ := syncengine.LoadConfig(*configPath, nil)
 	st := eng.Status(context.Background())
+	role := "host"
+	if cfg != nil && cfg.Role != "" {
+		role = cfg.Role
+	}
+	hubRunning := probeHubHealth(st.HubURL)
+
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(st)
+		_ = enc.Encode(map[string]any{
+			"role":               role,
+			"hub_url":            st.HubURL,
+			"local_url":          st.HubURL,
+			"hub_running":        hubRunning,
+			"state":              st.State,
+			"device_name":        st.DeviceName,
+			"sync_dir":           st.SyncDir,
+			"synced_file_count":  st.SyncedFileCount,
+			"ignored_count":      st.IgnoredCount,
+			"sync_folders":       st.SyncFolders,
+			"mass_delete_alert":  st.MassDeleteAlert,
+			"pending_retries":    st.PendingRetries,
+		})
 		return 0
 	}
 
+	_, _ = fmt.Fprintf(stdout, "Role:        %s\n", role)
 	_, _ = fmt.Fprintf(stdout, "State:       %s\n", st.State)
-	_, _ = fmt.Fprintf(stdout, "Hub:         %s\n", st.HubURL)
+	_, _ = fmt.Fprintf(stdout, "Hub:         %s (reachable=%v)\n", st.HubURL, hubRunning)
 	if st.DeviceName != "" {
 		_, _ = fmt.Fprintf(stdout, "Device:      %s\n", st.DeviceName)
 	}

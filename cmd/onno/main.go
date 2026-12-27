@@ -39,6 +39,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "-v", "--version", "version":
 		_, _ = fmt.Fprintf(stdout, "onno %s\n", Version)
 		return 0
+	case "setup":
+		return runSetup(args[1:], stdout, stderr)
+	case "open":
+		return runOpen(args[1:], stdout, stderr)
+	case "share":
+		return runShare(args[1:], stdout, stderr)
+	case "invite":
+		return runInvite(args[1:], stdout, stderr)
+	case "invites":
+		return runInvites(args[1:], stdout, stderr)
+	case "approve":
+		return runInvites(append([]string{"approve"}, args[1:]...), stdout, stderr)
+	case "reject":
+		return runInvites(append([]string{"reject"}, args[1:]...), stdout, stderr)
+	case "join":
+		return runJoin(args[1:], stdout, stderr)
 	case "hub":
 		return runHub(args[1:], stdout, stderr)
 	case "admin":
@@ -132,6 +148,7 @@ func runHub(args []string, stdout, stderr io.Writer) int {
 	behindProxy := fs.Bool("behind-proxy", false, "run HTTP behind a trusted reverse proxy")
 	trustedProxies := fs.String("trusted-proxies", "127.0.0.1/32,::1/128", "comma-separated CIDRs/IPs trusted for X-Forwarded-* headers")
 	allowInsecure := fs.Bool("allow-insecure-http", false, "allow plaintext HTTP on non-loopback interfaces (NOT recommended)")
+	localHTTP := fs.Bool("local-http", false, "serve loopback-only hub over HTTP (127.0.0.1:<port>) with Host/Origin protection")
 	maxHashes := fs.Int("max-concurrent-hashes", defaultMaxConcurrentHashes(), "maximum concurrent Argon2id password hashes")
 	s3Endpoint := fs.String("s3-endpoint", "", "optional S3-compatible endpoint URL for blob storage")
 	s3Bucket := fs.String("s3-bucket", "", "S3 bucket name (required when --s3-endpoint is set)")
@@ -204,6 +221,7 @@ func runHub(args []string, stdout, stderr io.Writer) int {
 		BehindProxy:       *behindProxy,
 		TrustedProxies:    []string{*trustedProxies},
 		AllowInsecureHTTP: *allowInsecure,
+		LocalLoopbackHTTP: *localHTTP,
 		Logger:            logger,
 		BlobStore:         blobStore,
 	})
@@ -287,21 +305,17 @@ func printHelp(w io.Writer) {
 	_, _ = fmt.Fprintln(w, `Onno — open-source, self-hosted shared drive for machines and AI agents.
 
 Usage:
-  onno <command> [flags]
-
-Commands:
-  hub           Run the Onno hub server
-  connect       Connect this machine to a hub using a 10-minute code
-  sync          Run the local folder sync daemon
-  mount         Mount the drive on demand
-  unmount       Unmount the virtual drive
-  mcp           Run the local MCP stdio bridge
-  status        Show sync and mount status
-  ls, get, put  Scriptable file operations
-  backup        Back up hub metadata and blobs
-  restore       Restore hub from backup
-  admin         Admin recovery commands
-  upgrade       Upgrade Onno binary with SHA-256 verification
-  uninstall     Stop services, unmount drives, and remove Onno
-  version       Print Onno version`)
+  onno setup [--data-dir <dir>] [--listen 127.0.0.1:8443] [--no-open]
+  onno open [--no-browser]
+  onno share [status|off|lan|tailscale|domain]
+  onno invite --name <person-or-pc> [--folder /] [--access read|write]
+  onno invites [list|approve <id>|reject <id>]
+  onno join <hub-url> --code <code> [--pin <sha256>] [--sync-dir <dir>]
+  onno mcp [--agent <name>]
+  onno sync | onno mount <mountpoint> | onno unmount | onno status | onno ignored
+  onno ls | get | put | mv | rm | search | history | restore-file | resolve
+  onno backup <dest> | onno restore <src>
+  onno hub [--listen 127.0.0.1:8443] | onno hub install-service
+  onno upgrade | onno uninstall [--purge-data]
+  onno --version | --help`)
 }

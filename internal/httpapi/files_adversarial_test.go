@@ -89,7 +89,7 @@ func TestHTTPAdversarialDedupOracleAndCrossUserSessionAccess(t *testing.T) {
 	_ = json.Unmarshal(initA.Body.Bytes(), &sessA)
 
 	// Bob tries to PUT chunk into Alice's upload session -> MUST return 403!
-	putReq := httptest.NewRequest(http.MethodPut, "/api/v1/uploads/"+sessA.UploadID+"/chunks/0", bytes.NewReader(secret))
+	putReq := httptest.NewRequest(http.MethodPut, "http://127.0.0.1/api/v1/uploads/"+sessA.UploadID+"/chunks/0", bytes.NewReader(secret))
 	putReq.Header.Set("Authorization", "Bearer "+bobBearer)
 	putReq.Header.Set("X-Chunk-SHA256", secretHash)
 	putRec := httptest.NewRecorder()
@@ -105,7 +105,7 @@ func TestHTTPAdversarialDedupOracleAndCrossUserSessionAccess(t *testing.T) {
 	}
 
 	// Alice uploads chunk and commits.
-	putA := httptest.NewRequest(http.MethodPut, "/api/v1/uploads/"+sessA.UploadID+"/chunks/0", bytes.NewReader(secret))
+	putA := httptest.NewRequest(http.MethodPut, "http://127.0.0.1/api/v1/uploads/"+sessA.UploadID+"/chunks/0", bytes.NewReader(secret))
 	putA.Header.Set("Authorization", "Bearer "+aliceBearer)
 	putA.Header.Set("X-Chunk-SHA256", secretHash)
 	putARec := httptest.NewRecorder()
@@ -181,7 +181,7 @@ func TestHTTPAdversarialMalformedUploadsInvalidNamesAndBoundaries(t *testing.T) 
 	_ = json.Unmarshal(initRes.Body.Bytes(), &sess)
 
 	// Missing X-Chunk-SHA256 -> 400.
-	reqNoHdr := httptest.NewRequest(http.MethodPut, "/api/v1/uploads/"+sess.UploadID+"/chunks/0", bytes.NewReader(data))
+	reqNoHdr := httptest.NewRequest(http.MethodPut, "http://127.0.0.1/api/v1/uploads/"+sess.UploadID+"/chunks/0", bytes.NewReader(data))
 	reqNoHdr.Header.Set("Authorization", "Bearer "+bearer)
 	recNoHdr := httptest.NewRecorder()
 	h.ServeHTTP(recNoHdr, reqNoHdr)
@@ -190,7 +190,7 @@ func TestHTTPAdversarialMalformedUploadsInvalidNamesAndBoundaries(t *testing.T) 
 	}
 
 	// Wrong X-Chunk-SHA256 -> 400.
-	reqWrong := httptest.NewRequest(http.MethodPut, "/api/v1/uploads/"+sess.UploadID+"/chunks/0", bytes.NewReader(data))
+	reqWrong := httptest.NewRequest(http.MethodPut, "http://127.0.0.1/api/v1/uploads/"+sess.UploadID+"/chunks/0", bytes.NewReader(data))
 	reqWrong.Header.Set("Authorization", "Bearer "+bearer)
 	reqWrong.Header.Set("X-Chunk-SHA256", sha256HexBytes([]byte("other")))
 	recWrong := httptest.NewRecorder()
@@ -201,7 +201,7 @@ func TestHTTPAdversarialMalformedUploadsInvalidNamesAndBoundaries(t *testing.T) 
 
 	// Chunk > 4 MiB -> 400.
 	oversized := make([]byte, blobs.MaxChunkSize+1)
-	reqBig := httptest.NewRequest(http.MethodPut, "/api/v1/uploads/"+sess.UploadID+"/chunks/0", bytes.NewReader(oversized))
+	reqBig := httptest.NewRequest(http.MethodPut, "http://127.0.0.1/api/v1/uploads/"+sess.UploadID+"/chunks/0", bytes.NewReader(oversized))
 	reqBig.Header.Set("Authorization", "Bearer "+bearer)
 	reqBig.Header.Set("X-Chunk-SHA256", sha256HexBytes(oversized))
 	recBig := httptest.NewRecorder()
@@ -299,7 +299,7 @@ func TestHTTPAdversarialCrossChunkRangeAndConcurrentCommits(t *testing.T) {
 	_ = json.Unmarshal(initRes.Body.Bytes(), &sess)
 
 	for idx, chunk := range [][]byte{c0, c1} {
-		req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/uploads/%s/chunks/%d", sess.UploadID, idx), bytes.NewReader(chunk))
+		req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("http://127.0.0.1/api/v1/uploads/%s/chunks/%d", sess.UploadID, idx), bytes.NewReader(chunk))
 		req.Header.Set("Authorization", "Bearer "+bearer)
 		req.Header.Set("X-Chunk-SHA256", sha256HexBytes(chunk))
 		rec := httptest.NewRecorder()
@@ -316,7 +316,7 @@ func TestHTTPAdversarialCrossChunkRangeAndConcurrentCommits(t *testing.T) {
 	// Cross-chunk HTTP Range: last 8 bytes of chunk 0 + first 8 bytes of chunk 1.
 	start := blobs.MaxChunkSize - 8
 	end := blobs.MaxChunkSize + 7
-	rangeReq := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?path=/range/multi.bin", nil)
+	rangeReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/files/content?path=/range/multi.bin", nil)
 	rangeReq.Header.Set("Authorization", "Bearer "+bearer)
 	rangeReq.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
 	rangeRec := httptest.NewRecorder()
@@ -353,7 +353,7 @@ func TestHTTPAdversarialCrossChunkRangeAndConcurrentCommits(t *testing.T) {
 			var s drive.InitUploadResult
 			_ = json.Unmarshal(initR.Body.Bytes(), &s)
 
-			putR := httptest.NewRequest(http.MethodPut, "/api/v1/uploads/"+s.UploadID+"/chunks/0", bytes.NewReader(payload))
+			putR := httptest.NewRequest(http.MethodPut, "http://127.0.0.1/api/v1/uploads/"+s.UploadID+"/chunks/0", bytes.NewReader(payload))
 			putR.Header.Set("Authorization", "Bearer "+bearer)
 			putR.Header.Set("X-Chunk-SHA256", ph)
 			putRec := httptest.NewRecorder()
@@ -447,7 +447,7 @@ func TestHTTPAdversarialS3CorruptionDetection(t *testing.T) {
 	}
 	mu.Unlock()
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/content?path=/s3/corrupt.txt", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/files/content?path=/s3/corrupt.txt", nil)
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

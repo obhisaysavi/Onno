@@ -65,6 +65,9 @@ func doJSON(t *testing.T, h http.Handler, method, path string, body any, headers
 		}
 		rBody = bytes.NewReader(raw)
 	}
+	if strings.HasPrefix(path, "/") {
+		path = "http://127.0.0.1" + path
+	}
 	req := httptest.NewRequest(method, path, rBody)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

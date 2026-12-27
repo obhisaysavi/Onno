@@ -32,6 +32,7 @@ func TestAdversarialPromptInjectionWarningAllTools(t *testing.T) {
 		"list_dir":         false,
 		"read_file":        false,
 		"write_file":       false,
+		"get_skill":        false,
 		"patch_file":       false,
 		"move_file":        false,
 		"delete_file":      false,
@@ -111,8 +112,8 @@ func TestAdversarialPromptInjectionWarningAllTools(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &stdioResp); err != nil {
 		t.Fatalf("unmarshal stdio tools/list: %v", err)
 	}
-	if len(stdioResp.Result.Tools) != 11 {
-		t.Fatalf("stdio expected 11 tools, got %d", len(stdioResp.Result.Tools))
+	if len(stdioResp.Result.Tools) != len(expectedTools) {
+		t.Fatalf("stdio expected %d tools, got %d", len(expectedTools), len(stdioResp.Result.Tools))
 	}
 	for _, tool := range stdioResp.Result.Tools {
 		if !strings.Contains(tool.Description, exactWarning) {

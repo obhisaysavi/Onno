@@ -38,22 +38,53 @@ const (
 	ActorTypeAgent  = "agent"
 )
 
+// Sharing mode constants.
+const (
+	SharingModeOff       = "off"
+	SharingModeLAN       = "lan"
+	SharingModeTailscale = "tailscale"
+	SharingModeDomain    = "domain"
+)
+
+// JoinInvite status constants.
+const (
+	JoinStatusPendingClaim    = "pending_claim"
+	JoinStatusPendingApproval = "pending_approval"
+	JoinStatusApproved        = "approved"
+	JoinStatusRejected        = "rejected"
+)
+
+// SharingConfig stores the owner's sharing configuration in hub_meta.
+type SharingConfig struct {
+	Mode              string `json:"mode"`
+	ListenAddr        string `json:"listen_addr,omitempty"`
+	Domain            string `json:"domain,omitempty"`
+	PublicURL         string `json:"public_url,omitempty"`
+	FirewallConfirmed bool   `json:"firewall_confirmed,omitempty"`
+}
+
 // HubSettings holds admin-configurable hub settings stored in hub_meta.
 type HubSettings struct {
-	RetentionDays                int     `json:"retention_days"`
-	MaxFileSizeBytes             int64   `json:"max_file_size_bytes"`
-	DiskReservePercent           float64 `json:"disk_reserve_percent"`
-	DiskReserveMinBytes          int64   `json:"disk_reserve_min_bytes"`
-	DiskReserveMaxBytes          int64   `json:"disk_reserve_max_bytes"`
-	AgentReadsPerMin             int     `json:"agent_reads_per_min"`
-	AgentWritesPerMin            int     `json:"agent_writes_per_min"`
-	DeviceMaxConcurrentTransfers int     `json:"device_max_concurrent_transfers"`
-	S3LRUCacheBytes              int64   `json:"s3_lru_cache_bytes"`
+	HostName                     string        `json:"host_name,omitempty"`
+	Sharing                      SharingConfig `json:"sharing,omitempty"`
+	RetentionDays                int           `json:"retention_days"`
+	MaxFileSizeBytes             int64         `json:"max_file_size_bytes"`
+	DiskReservePercent           float64       `json:"disk_reserve_percent"`
+	DiskReserveMinBytes          int64         `json:"disk_reserve_min_bytes"`
+	DiskReserveMaxBytes          int64         `json:"disk_reserve_max_bytes"`
+	AgentReadsPerMin             int           `json:"agent_reads_per_min"`
+	AgentWritesPerMin            int           `json:"agent_writes_per_min"`
+	DeviceMaxConcurrentTransfers int           `json:"device_max_concurrent_transfers"`
+	S3LRUCacheBytes              int64         `json:"s3_lru_cache_bytes"`
 }
 
 // DefaultHubSettings returns the spec-defined default hub settings.
 func DefaultHubSettings() HubSettings {
 	return HubSettings{
+		Sharing: SharingConfig{
+			Mode:       SharingModeOff,
+			ListenAddr: "0.0.0.0:8444",
+		},
 		RetentionDays:                90,
 		MaxFileSizeBytes:             0,
 		DiskReservePercent:           5.0,
@@ -112,13 +143,44 @@ type Invite struct {
 
 // Session represents a web UI cookie session.
 type Session struct {
+	ID         string     `json:"id"`
+	UserID     string     `json:"user_id"`
+	TokenHash  string     `json:"-"`
+	CSRFToken  string     `json:"-"`
+	Label      string     `json:"label,omitempty"`
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// LoginLink represents a single-use, short-lived web login link (onno open / phone QR).
+type LoginLink struct {
 	ID        string     `json:"id"`
+	CodeHash  string     `json:"-"`
 	UserID    string     `json:"user_id"`
-	TokenHash string     `json:"-"`
-	CSRFToken string     `json:"-"`
+	Purpose   string     `json:"purpose"`
+	Label     string     `json:"label,omitempty"`
 	ExpiresAt time.Time  `json:"expires_at"`
-	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	UsedAt    *time.Time `json:"used_at,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
+}
+
+// JoinInvite represents a 24-hour single-use invite with host Approve/Reject workflow.
+type JoinInvite struct {
+	ID              string        `json:"id"`
+	CodeHash        string        `json:"-"`
+	Name            string        `json:"name"`
+	Grants          []FolderGrant `json:"grants"`
+	Status          string        `json:"status"`
+	DeviceName      string        `json:"device_name,omitempty"`
+	DeviceOS        string        `json:"device_os,omitempty"`
+	ClaimSecretHash string        `json:"-"`
+	IssuedTokenID   string        `json:"issued_token_id,omitempty"`
+	ExpiresAt       time.Time     `json:"expires_at"`
+	ClaimedAt       *time.Time    `json:"claimed_at,omitempty"`
+	DecidedAt       *time.Time    `json:"decided_at,omitempty"`
+	CreatedAt       time.Time     `json:"created_at"`
 }
 
 // Token represents an opaque bearer token (stored as SHA-256 hash only).

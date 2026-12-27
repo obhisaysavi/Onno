@@ -66,7 +66,7 @@ func TestDeviceActivityAndIgnoredReportingAPI(t *testing.T) {
 	}
 
 	// 1. Setup admin.
-	setupReq := httptest.NewRequest(http.MethodPost, "/api/v1/setup", strings.NewReader(
+	setupReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/setup", strings.NewReader(
 		`{"setup_code":"`+setupCode+`","username":"alice","password":"correct-horse-battery-staple"}`,
 	))
 	setupReq.Header.Set("Content-Type", "application/json")
@@ -84,7 +84,7 @@ func TestDeviceActivityAndIgnoredReportingAPI(t *testing.T) {
 	// 2. Create two device tokens.
 	createDevice := func(name string) (id, secret string) {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/tokens", strings.NewReader(
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/tokens", strings.NewReader(
 			`{"label":"`+name+`","token_type":"device","device_name":"`+name+`","grants":[{"path_prefix":"/","mode":"write"}]}`,
 		))
 		req.Header.Set("Content-Type", "application/json")
@@ -115,7 +115,7 @@ func TestDeviceActivityAndIgnoredReportingAPI(t *testing.T) {
 	// 3. Before any device activity, GET /api/v1/tokens must show online=false and empty last_seen_at/client_mode.
 	listTokens := func() []map[string]any {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/tokens", nil)
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/tokens", nil)
 		for _, c := range cookies {
 			req.AddCookie(c)
 		}
@@ -146,7 +146,7 @@ func TestDeviceActivityAndIgnoredReportingAPI(t *testing.T) {
 
 	// 4. Device 1 reports ignored paths + client_mode="sync".
 	putIgnored := func(deviceID, bearer, body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPut, "/api/v1/devices/"+deviceID+"/ignored", strings.NewReader(body))
+		req := httptest.NewRequest(http.MethodPut, "http://127.0.0.1/api/v1/devices/"+deviceID+"/ignored", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+bearer)
 		rec := httptest.NewRecorder()
@@ -186,7 +186,7 @@ func TestDeviceActivityAndIgnoredReportingAPI(t *testing.T) {
 	}
 
 	// 7. GET /api/v1/ignored returns the reported items.
-	igReq := httptest.NewRequest(http.MethodGet, "/api/v1/ignored", nil)
+	igReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/ignored", nil)
 	for _, c := range cookies {
 		igReq.AddCookie(c)
 	}

@@ -46,7 +46,7 @@ func TestOnboardingHealthAndConnectCodeExposeTLSPinAndLANURLs(t *testing.T) {
 
 	// Setup admin to obtain a session cookie + CSRF token.
 	setupBody := `{"setup_code":"` + setupCode + `","username":"alice","password":"correct-horse-battery-staple"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/setup", strings.NewReader(setupBody))
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/setup", strings.NewReader(setupBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	srvLAN.Handler().ServeHTTP(rec, req)
@@ -60,7 +60,7 @@ func TestOnboardingHealthAndConnectCodeExposeTLSPinAndLANURLs(t *testing.T) {
 	cookies := rec.Result().Cookies()
 
 	// Check GET /api/v1/health.
-	hReq := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	hReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/health", nil)
 	hRec := httptest.NewRecorder()
 	srvLAN.Handler().ServeHTTP(hRec, hReq)
 	if hRec.Code != http.StatusOK {
@@ -91,7 +91,7 @@ func TestOnboardingHealthAndConnectCodeExposeTLSPinAndLANURLs(t *testing.T) {
 	}
 
 	// Check POST /api/v1/connect-codes returns the same TLS pin and loopback metadata.
-	ccReq := httptest.NewRequest(http.MethodPost, "/api/v1/connect-codes", bytes.NewBufferString(`{"device_name":"Laptop-2","grants":[{"path_prefix":"/","mode":"write"}]}`))
+	ccReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/connect-codes", bytes.NewBufferString(`{"device_name":"Laptop-2","grants":[{"path_prefix":"/","mode":"write"}]}`))
 	ccReq.Header.Set("Content-Type", "application/json")
 	ccReq.Header.Set("X-Onno-CSRF", setupRes.CSRFToken)
 	for _, c := range cookies {

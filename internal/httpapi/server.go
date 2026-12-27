@@ -32,6 +32,7 @@ type ServerConfig struct {
 	BehindProxy       bool
 	TrustedProxies    []string
 	AllowInsecureHTTP bool
+	LocalLoopbackHTTP bool
 	Logger            *slog.Logger
 	Clock             func() time.Time
 	BlobStore         blobs.BlobStore
@@ -53,10 +54,16 @@ type Server struct {
 	tlsMu          sync.RWMutex
 	tlsFingerprint string
 	tlsCert        *tls.Certificate
-	activityMu     sync.RWMutex
-	deviceActivity map[string]*deviceActivityRecord
-	logger         *slog.Logger
-	handler        http.Handler
+	activityMu       sync.RWMutex
+	deviceActivity   map[string]*deviceActivityRecord
+	sharingMu        sync.RWMutex
+	sharingCfg       store.SharingConfig
+	sharingSrv       *http.Server
+	actualListenAddr string
+	actualShareAddr  string
+	runningLive      bool
+	logger           *slog.Logger
+	handler          http.Handler
 }
 
 // DeviceIgnoredItem represents a single local ignored/skipped path reported by a connected sync device.
@@ -146,6 +153,7 @@ func NewServer(st *store.Store, authSvc *auth.Service, cfg ServerConfig) (*Serve
 		behindProxy:    cfg.BehindProxy,
 		tlsMode:        mode,
 		deviceActivity: make(map[string]*deviceActivityRecord),
+		sharingCfg:     settings.Sharing,
 		logger:         cfg.Logger,
 	}
 	s.mcpHandler = mcp.NewHandler(authSvc, drv, mcp.HandlerOptions{
@@ -194,25 +202,42 @@ func (s *Server) Drive() *drive.Service { return s.drive }
 func (s *Server) buildHandler() http.Handler {
 	mux := http.NewServeMux()
 
-	// Public & Auth endpoints
+	// Public, Prompt & Passwordless Onboarding endpoints
+	mux.HandleFunc("GET /prompt.md", s.handlePromptMD)
 	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.requireAuth(s.handleLogout))
 	mux.HandleFunc("POST /api/v1/auth/change-password", s.requireAuth(s.handleChangePassword))
+	mux.HandleFunc("POST /api/v1/auth/link", s.requireOwner(s.handleCreateLoginLink))
+	mux.HandleFunc("POST /api/v1/auth/link/redeem", s.handleRedeemLoginLink)
+	mux.HandleFunc("GET /api/v1/sessions", s.requireAuth(s.handleListSessions))
+	mux.HandleFunc("DELETE /api/v1/sessions/{id}", s.requireAuth(s.handleRevokeSession))
+	mux.HandleFunc("GET /api/v1/onboarding/status", s.requireAuth(s.handleOnboardingStatus))
+	mux.HandleFunc("POST /api/v1/agents/bootstrap", s.requireAuth(s.handleBootstrapAgent))
 
-	// Invites
+	// Sharing & Approval-Based Join Invites
+	mux.HandleFunc("GET /api/v1/sharing", s.requireOwner(s.handleGetSharing))
+	mux.HandleFunc("PUT /api/v1/sharing", s.requireOwner(s.handleUpdateSharing))
+	mux.HandleFunc("GET /api/v1/join-invites", s.requireOwner(s.handleListJoinInvites))
+	mux.HandleFunc("POST /api/v1/join-invites", s.requireOwner(s.handleCreateJoinInvite))
+	mux.HandleFunc("POST /api/v1/join-invites/info", s.handleInspectJoinInvite)
+	mux.HandleFunc("POST /api/v1/join-invites/claim", s.handleClaimJoinInvite)
+	mux.HandleFunc("POST /api/v1/join-invites/poll", s.handlePollJoinInvite)
+	mux.HandleFunc("POST /api/v1/join-invites/{id}/approve", s.requireOwner(s.handleApproveJoinInvite))
+	mux.HandleFunc("POST /api/v1/join-invites/{id}/reject", s.requireOwner(s.handleRejectJoinInvite))
+
+	// Legacy member invites & connect codes
 	mux.HandleFunc("POST /api/v1/invites", s.requireAdmin(s.handleCreateInvite))
 	mux.HandleFunc("POST /api/v1/invites/accept", s.handleAcceptInvite)
-
-	// Connect codes
 	mux.HandleFunc("POST /api/v1/connect-codes", s.requireSession(s.handleCreateConnectCode))
 	mux.HandleFunc("POST /api/v1/connect-codes/exchange", s.handleExchangeConnectCode)
 
 	// Tokens & Device selective sync folders
 	mux.HandleFunc("GET /api/v1/tokens", s.requireAuth(s.handleListTokens))
 	mux.HandleFunc("POST /api/v1/tokens", s.requireSession(s.handleCreateToken))
-	mux.HandleFunc("DELETE /api/v1/tokens/{id}", s.requireSession(s.handleRevokeToken))
+	mux.HandleFunc("DELETE /api/v1/tokens/{id}", s.requireAuth(s.handleRevokeToken))
+	mux.HandleFunc("PUT /api/v1/tokens/{id}/grants", s.requireOwner(s.handleUpdateTokenGrants))
 	mux.HandleFunc("GET /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleGetDeviceSyncFolders))
 	mux.HandleFunc("PUT /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleSetDeviceSyncFolders))
 	mux.HandleFunc("PUT /api/v1/devices/{id}/ignored", s.requireAuth(s.handleSetDeviceIgnored))
@@ -281,11 +306,24 @@ func (s *Server) buildHandler() http.Handler {
 		_, _ = w.Write(indexBytes)
 	})
 
-	return s.loggingMiddleware(mux)
+	return s.loggingMiddleware(s.hostOriginMiddleware(mux))
 }
 
 // Run starts the HTTP/HTTPS server according to the configured TLS mode and blocks until ctx is canceled.
 func (s *Server) Run(ctx context.Context) error {
+	s.sharingMu.Lock()
+	s.runningLive = true
+	s.actualListenAddr = s.cfg.ListenAddr
+	sharingCfg := s.sharingCfg
+	s.sharingMu.Unlock()
+
+	// If sharing was previously enabled, start the sharing TLS listener automatically.
+	if sharingCfg.Mode != "" && sharingCfg.Mode != store.SharingModeOff {
+		if err := s.startSharingListener(sharingCfg); err != nil {
+			s.logger.Warn("failed to restore sharing listener on startup", "mode", sharingCfg.Mode, "err", err)
+		}
+	}
+
 	httpSrv := &http.Server{
 		Addr:              s.cfg.ListenAddr,
 		Handler:           s.handler,
@@ -297,7 +335,13 @@ func (s *Server) Run(ctx context.Context) error {
 
 	var acmeHTTPServer *http.Server
 
-	switch s.tlsMode {
+	if s.cfg.LocalLoopbackHTTP && IsLoopbackListenAddr(s.cfg.ListenAddr) {
+		s.logger.Info("starting local loopback hub", "url", s.LocalURL())
+		go func() {
+			errCh <- httpSrv.ListenAndServe()
+		}()
+	} else {
+		switch s.tlsMode {
 	case TLSModeAuto:
 		acmeDir := filepath.Join(s.cfg.DataDir, "certs", "acme")
 		tlsCfg, acmeMgr, err := BuildAutoTLSConfig(s.cfg.Domain, acmeDir)
@@ -378,8 +422,9 @@ func (s *Server) Run(ctx context.Context) error {
 		go func() {
 			errCh <- httpSrv.ListenAndServe()
 		}()
-	default:
-		return fmt.Errorf("unsupported TLS mode %q", s.tlsMode)
+		default:
+			return fmt.Errorf("unsupported TLS mode %q", s.tlsMode)
+		}
 	}
 
 	select {
@@ -389,10 +434,24 @@ func (s *Server) Run(ctx context.Context) error {
 		if acmeHTTPServer != nil {
 			_ = acmeHTTPServer.Shutdown(shutdownCtx)
 		}
+		s.sharingMu.Lock()
+		shareSrv := s.sharingSrv
+		s.sharingSrv = nil
+		s.sharingMu.Unlock()
+		if shareSrv != nil {
+			_ = shareSrv.Shutdown(shutdownCtx)
+		}
 		return httpSrv.Shutdown(shutdownCtx)
 	case err := <-errCh:
 		if acmeHTTPServer != nil {
 			_ = acmeHTTPServer.Close()
+		}
+		s.sharingMu.Lock()
+		shareSrv := s.sharingSrv
+		s.sharingSrv = nil
+		s.sharingMu.Unlock()
+		if shareSrv != nil {
+			_ = shareSrv.Close()
 		}
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil

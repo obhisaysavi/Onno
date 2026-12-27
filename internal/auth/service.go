@@ -49,9 +49,24 @@ type Principal struct {
 	Token     *store.Token // nil for web session
 }
 
+// OwnerTokenLabel marks the local host owner CLI credential so CLI commands mirror Web UI owner capabilities.
+const OwnerTokenLabel = "owner-host"
+
 // IsAdminSession reports whether the caller is an authenticated admin web session (not a bearer token).
 func (p *Principal) IsAdminSession() bool {
 	return p != nil && p.IsSession && p.User.Role == store.RoleAdmin
+}
+
+// IsOwner reports whether the caller is the hub owner (admin web session or local host owner-host credential).
+// Note: Permanent trash deletion still requires IsAdminSession() or owner CLI; agents NEVER satisfy IsOwner().
+func (p *Principal) IsOwner() bool {
+	if p == nil || p.User.Role != store.RoleAdmin {
+		return false
+	}
+	if p.IsSession {
+		return true
+	}
+	return p.Token != nil && p.Token.TokenType == store.TokenTypeDevice && p.Token.Label == OwnerTokenLabel
 }
 
 // SessionResult is returned on setup, login, and invite acceptance.
@@ -97,6 +112,16 @@ type Service struct {
 	hookMu         sync.RWMutex
 	onTokenRevoked []func(tokenID string)
 	onUserDisabled []func(userID string)
+
+	deliveryMu        sync.Mutex
+	pendingDeliveries map[string]pendingTokenDelivery
+}
+
+type pendingTokenDelivery struct {
+	RawToken   string
+	TokenID    string
+	DeviceName string
+	ExpiresAt  time.Time
 }
 
 // OnTokenRevoked registers a callback invoked immediately whenever a bearer token is revoked.
@@ -148,11 +173,12 @@ func NewService(st *store.Store, opts Options) *Service {
 		logger = slog.Default()
 	}
 	return &Service{
-		store:    st,
-		hasher:   NewPasswordHasher(opts.MaxConcurrentHashes),
-		slowdown: NewSlowdownTrackerWithClock(nowFn, opts.Sleep),
-		now:      nowFn,
-		logger:   logger,
+		store:             st,
+		hasher:            NewPasswordHasher(opts.MaxConcurrentHashes),
+		slowdown:          NewSlowdownTrackerWithClock(nowFn, opts.Sleep),
+		now:               nowFn,
+		logger:            logger,
+		pendingDeliveries: make(map[string]pendingTokenDelivery),
 	}
 }
 
@@ -504,11 +530,18 @@ func (s *Service) AcceptInvite(ctx context.Context, rawToken, username, password
 
 // CreateToken issues a new opaque bearer token (`onno_...`), returning the raw token once.
 func (s *Service) CreateToken(ctx context.Context, actor *Principal, req CreateTokenRequest, ip string) (*store.Token, string, error) {
+	return s.createTokenInternal(ctx, actor, req, false, ip)
+}
+
+func (s *Service) createTokenInternal(ctx context.Context, actor *Principal, req CreateTokenRequest, allowOwnerLabel bool, ip string) (*store.Token, string, error) {
 	if actor == nil {
 		return nil, "", ErrUnauthorized
 	}
 	if !actor.IsSession {
 		return nil, "", ErrForbidden
+	}
+	if !allowOwnerLabel && strings.EqualFold(strings.TrimSpace(req.Label), OwnerTokenLabel) {
+		return nil, "", fmt.Errorf("%w: label %q is reserved", ErrInvalidInput, OwnerTokenLabel)
 	}
 	if req.TokenType != store.TokenTypeDevice && req.TokenType != store.TokenTypeAgent && req.TokenType != store.TokenTypeAPI {
 		return nil, "", fmt.Errorf("%w: token_type must be device, agent, or api", ErrInvalidInput)
@@ -595,7 +628,7 @@ func (s *Service) RevokeToken(ctx context.Context, actor *Principal, tokenID, ip
 	if actor == nil {
 		return ErrUnauthorized
 	}
-	if !actor.IsSession {
+	if !actor.IsSession && !actor.IsOwner() {
 		return ErrForbidden
 	}
 	tok, err := s.store.GetTokenByID(ctx, tokenID)

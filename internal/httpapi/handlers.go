@@ -20,12 +20,17 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "store_error", "failed to check setup state", nil)
 		return
 	}
+	sharing := s.SharingStatusSnapshot(r.Context())
 	resp := map[string]any{
 		"status":                "ok",
 		"version":               s.cfg.Version,
 		"instance_id":           meta.InstanceID,
+		"host_name":             sharing.HostName,
 		"setup_required":        setupReq,
 		"tls_mode":              string(s.tlsMode),
+		"sharing_mode":          sharing.Mode,
+		"local_url":             sharing.LocalURL,
+		"share_urls":            sharing.ShareURLs,
 		"insecure_http_warning": s.tlsMode == TLSModeInsecure,
 		"listen_is_loopback":    IsLoopbackListenAddr(s.cfg.ListenAddr),
 	}
@@ -36,6 +41,16 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		resp["lan_urls"] = lanURLs
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) getDeviceActivity(tokenID string) *deviceActivityRecord {
+	s.activityMu.RLock()
+	defer s.activityMu.RUnlock()
+	if rec, ok := s.deviceActivity[tokenID]; ok {
+		cp := *rec
+		return &cp
+	}
+	return nil
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {

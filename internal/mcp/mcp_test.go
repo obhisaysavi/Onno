@@ -269,7 +269,7 @@ func TestMCPProtocolAndPromptInjectionWarnings(t *testing.T) {
 		t.Fatalf("unmarshal tools/list: %v", err)
 	}
 	expectedTools := map[string]bool{
-		"list_dir": false, "read_file": false, "write_file": false, "patch_file": false,
+		"get_skill": false, "list_dir": false, "read_file": false, "write_file": false, "patch_file": false,
 		"move_file": false, "delete_file": false, "search_files": false, "file_history": false,
 		"restore_version": false, "list_conflicts": false, "resolve_conflict": false,
 	}

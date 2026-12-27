@@ -7,6 +7,7 @@ ONNO_VERSION="${ONNO_VERSION:-latest}"
 ONNO_INSTALL_DIR="${ONNO_INSTALL_DIR:-$HOME/.local/bin}"
 ONNO_RELEASE_URL="${ONNO_RELEASE_URL:-}"
 WITH_MOUNT_DEPS=0
+INSTALL_SERVICE=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -24,6 +25,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --with-mount-deps)
       WITH_MOUNT_DEPS=1
+      shift 1
+      ;;
+    --install-service)
+      INSTALL_SERVICE=1
       shift 1
       ;;
     -h|--help)
@@ -160,5 +165,10 @@ case ":${PATH}:" in
     echo "  export PATH=\"${ONNO_INSTALL_DIR}:\$PATH\""
     ;;
 esac
+
+if [ "$INSTALL_SERVICE" -eq 1 ]; then
+  echo "Registering Onno background hub service (survives reboot)..."
+  "$TARGET_BIN" hub install-service --listen 127.0.0.1:8443 --local-http
+fi
 
 echo "Note: Onno provides eventual file-level sync (not POSIX file locking or live database hosting)."

@@ -44,6 +44,7 @@ func (defaultKeychainAdapter) Delete(key string) error        { return keychain.
 // Config holds persisted client connection settings for onno sync / onno mount / onno mcp.
 type Config struct {
 	HubURL                 string `json:"hub_url"`
+	Role                   string `json:"role,omitempty"` // "host" or "joined"
 	TokenID                string `json:"token_id"`
 	DeviceName             string `json:"device_name,omitempty"`
 	PinSHA256              string `json:"pin_sha256,omitempty"`
