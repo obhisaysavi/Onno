@@ -17,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/onno-drive/onno/internal/keychain"
 )
 
 const (
@@ -33,11 +35,28 @@ type StdioConfig struct {
 }
 
 // StoredCredentials is the 0600 JSON config format for headless / local MCP bridge configuration.
+// When an OS keychain is available, Token is stored in the OS keychain and omitted from disk.
 type StoredCredentials struct {
-	URL    string `json:"url"`
-	Token  string `json:"token"`
-	TLSPin string `json:"tls_pin,omitempty"`
+	URL             string `json:"url"`
+	Token           string `json:"token,omitempty"`
+	TokenInKeychain bool   `json:"token_in_keychain,omitempty"`
+	TLSPin          string `json:"tls_pin,omitempty"`
 }
+
+// KeychainKey returns the deterministic OS keychain key for this MCP bridge config.
+func (c StoredCredentials) KeychainKey() string {
+	return "onno:mcp:" + strings.TrimRight(strings.TrimSpace(c.URL), "/")
+}
+
+// DefaultKeychain is the OS keychain store used by WriteStdioConfig/LoadStdioConfig.
+// Falls back cleanly to 0600 file storage when unavailable.
+var DefaultKeychain keychain.Store = mcpDefaultKeychain{}
+
+type mcpDefaultKeychain struct{}
+
+func (mcpDefaultKeychain) Get(key string) (string, error) { return keychain.Default().Get(key) }
+func (mcpDefaultKeychain) Set(key, secret string) error   { return keychain.Default().Set(key, secret) }
+func (mcpDefaultKeychain) Delete(key string) error        { return keychain.Default().Delete(key) }
 
 // DefaultConfigPath returns the default 0600 config file path (~/.onno/mcp.json).
 func DefaultConfigPath() string {
@@ -49,11 +68,19 @@ func DefaultConfigPath() string {
 }
 
 // WriteStdioConfig writes credentials to path with 0600 file permissions (0700 parent dir).
+// If the OS keychain succeeds, the bearer token is stored in the keychain and omitted from disk.
 func WriteStdioConfig(path string, creds StoredCredentials) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create config dir: %w", err)
 	}
-	raw, err := json.MarshalIndent(creds, "", "  ")
+	toWrite := creds
+	if DefaultKeychain != nil && strings.TrimSpace(toWrite.Token) != "" && strings.TrimSpace(toWrite.URL) != "" {
+		if err := DefaultKeychain.Set(toWrite.KeychainKey(), toWrite.Token); err == nil {
+			toWrite.Token = ""
+			toWrite.TokenInKeychain = true
+		}
+	}
+	raw, err := json.MarshalIndent(toWrite, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -91,6 +118,11 @@ func LoadStdioConfig(cfg StdioConfig) (StdioConfig, error) {
 
 	if strings.TrimSpace(resolved.Token) == "" {
 		resolved.Token = strings.TrimSpace(os.Getenv("ONNO_TOKEN"))
+	}
+	if strings.TrimSpace(resolved.Token) == "" && fileCreds.TokenInKeychain && DefaultKeychain != nil {
+		if tok, err := DefaultKeychain.Get(fileCreds.KeychainKey()); err == nil && strings.TrimSpace(tok) != "" {
+			resolved.Token = strings.TrimSpace(tok)
+		}
 	}
 	if strings.TrimSpace(resolved.Token) == "" {
 		resolved.Token = strings.TrimSpace(fileCreds.Token)

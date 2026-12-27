@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io/fs"
-	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -100,35 +100,20 @@ func TestEmbeddedWebDistContainsIndexHTML(t *testing.T) {
 }
 
 func TestOpenAPIContractValidBase(t *testing.T) {
-	specPath := filepath.Join("..", "..", "openapi.yaml")
-	raw, err := os.ReadFile(specPath)
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
-		t.Fatalf("failed to read openapi.yaml: %v", err)
+		t.Fatalf("resolve repo root: %v", err)
 	}
-	content := string(raw)
-	required := []string{
-		"openapi: 3.1.0",
-		"title: Onno Hub HTTP API",
-		"name: Apache-2.0",
-		"/health:",
-		"/setup:",
-		"/auth/login:",
-		"/auth/logout:",
-		"/auth/change-password:",
-		"/invites:",
-		"/invites/accept:",
-		"/connect-codes:",
-		"/connect-codes/exchange:",
-		"/tokens:",
-		"/tokens/{id}:",
-		"/admin/settings:",
-		"/admin/users:",
-		"/audit:",
-		"ErrorResponse:",
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Fatalf("node required to run OpenAPI 3.1 validator: %v", err)
 	}
-	for _, needle := range required {
-		if !strings.Contains(content, needle) {
-			t.Errorf("openapi.yaml missing required section %q", needle)
-		}
+	cmd := exec.Command("node", filepath.Join("scripts", "check-openapi.mjs")) //nolint:gosec // static repo validator script.
+	cmd.Dir = repoRoot
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("OpenAPI 3.1 validation failed: %v\n%s", err, string(out))
+	}
+	if !strings.Contains(string(out), "OpenAPI 3.1 validation PASSED") {
+		t.Fatalf("unexpected validator output: %s", string(out))
 	}
 }
