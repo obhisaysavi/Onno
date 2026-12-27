@@ -203,4 +203,24 @@ func TestCLIHealthcheck(t *testing.T) {
 	if code := run([]string{"healthcheck", "--url", failSrv.URL}, &out, &errBuf); code == 0 {
 		t.Fatalf("expected non-zero exit on 503 healthcheck")
 	}
+
+	// Self-signed loopback HTTPS healthcheck succeeds with --insecure.
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer tlsSrv.Close()
+
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"healthcheck", "--url", tlsSrv.URL, "--insecure"}, &out, &errBuf); code != 0 {
+		t.Fatalf("healthcheck --insecure loopback TLS exit=%d stderr=%s", code, errBuf.String())
+	}
+
+	// --insecure MUST be refused for non-loopback targets.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"healthcheck", "--url", "https://192.168.1.10:8443/api/v1/health", "--insecure"}, &out, &errBuf); code == 0 {
+		t.Fatalf("expected --insecure to be refused on non-loopback URL")
+	}
 }

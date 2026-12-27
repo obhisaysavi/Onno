@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -229,8 +231,9 @@ func runHealthcheck(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	targetURL := fs.String("url", "http://127.0.0.1:8080/api/v1/health", "health endpoint URL")
+	targetURL := fs.String("url", "https://127.0.0.1:8443/api/v1/health", "health endpoint URL")
 	timeout := fs.Duration("timeout", 5*time.Second, "request timeout")
+	insecure := fs.Bool("insecure", false, "skip TLS certificate verification for loopback self-signed healthchecks only")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -244,6 +247,24 @@ func runHealthcheck(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	client := &http.Client{Timeout: *timeout}
+	if *insecure {
+		u, uerr := url.Parse(*targetURL)
+		if uerr != nil {
+			_, _ = fmt.Fprintf(stderr, "onno healthcheck: invalid url: %v\n", uerr)
+			return 1
+		}
+		host := strings.ToLower(u.Hostname())
+		if host != "127.0.0.1" && host != "::1" && host != "localhost" {
+			_, _ = fmt.Fprintln(stderr, "onno healthcheck: --insecure is only permitted for loopback targets (127.0.0.1, ::1, localhost)")
+			return 2
+		}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSClientConfig = &tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			InsecureSkipVerify: true, //nolint:gosec // Explicitly restricted to loopback self-signed healthchecks above.
+		}
+		client.Transport = tr
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno healthcheck: %v\n", err)

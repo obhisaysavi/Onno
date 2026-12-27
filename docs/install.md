@@ -34,13 +34,30 @@ Or download `scripts/install.ps1` and run:
 docker build -t onno:local .
 docker run -d \
   --name onno-hub \
-  -p 8080:8080 \
+  -p 8443:8443 \
   -v onno-data:/data \
   onno:local
 ```
-- The container serves the Hub HTTP API, MCP Streamable HTTP (`/mcp`), and embedded Web UI on port `8080` (`--behind-proxy`).
-- Built-in `HEALTHCHECK` probes `http://127.0.0.1:8080/api/v1/health` via `onno healthcheck`.
-- On first launch, check container logs (`docker logs onno-hub`) for the one-time initial setup code.
+- By default, the container serves the Hub HTTPS API, MCP Streamable HTTP (`/mcp`), and embedded Web UI on port `8443` with **self-signed TLS** (persisting its ECDSA key in `/data/certs/hub.key` so client SPKI pins survive restarts).
+- Built-in `HEALTHCHECK` probes `https://127.0.0.1:8443/api/v1/health` via `onno healthcheck --insecure` (loopback-only).
+- On first launch, check container logs (`docker logs onno-hub`) for the one-time initial setup code and TLS SPKI fingerprint.
+
+#### Running Docker Behind a Reverse Proxy (Caddy / Nginx / Traefik)
+If a TLS-terminating reverse proxy runs in front of Onno on a private Docker network (do **not** publish port `8080` publicly to `0.0.0.0`):
+```sh
+docker run -d \
+  --name onno-hub \
+  --network proxy-net \
+  -p 127.0.0.1:8080:8080 \
+  -v onno-data:/data \
+  onno:local \
+  hub --listen 0.0.0.0:8080 --behind-proxy --allow-insecure-http \
+      --trusted-proxies 127.0.0.1/32,172.16.0.0/12 --data-dir /data
+```
+When running directly on a host (non-Docker) behind a local reverse proxy, bind strictly to loopback without `--allow-insecure-http`:
+```sh
+onno hub --listen 127.0.0.1:8080 --behind-proxy --trusted-proxies 127.0.0.1/32,::1/128
+```
 
 ---
 
