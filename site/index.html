@@ -1,0 +1,1060 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onno — One Shared Drive for Every Agent</title>
+<meta name="description" content="Onno is an open-source, self-hosted shared drive for every machine and AI agent.">
+<link rel="icon" type="image/png" href="assets/onno-logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Newsreader:opsz,wght@6..72,300..500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --blue:#2b8bf2; --blue-hover:#1f78dc; --ink:#14161c; --muted:#7b7f8a;
+  --hairline:#e6e7ea; --paper:#ffffff; --backdrop:#bdbdbd;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --sans:"Inter Tight","Helvetica Neue",Arial,sans-serif;
+  --serif:"Newsreader","Iowan Old Style",Georgia,serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--backdrop); color:var(--ink);
+  font-family:var(--sans); font-size:16px; line-height:1.5; letter-spacing:-0.01em;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:inherit}
+button{font-family:inherit}
+:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+.sheet{max-width:1480px; margin:0 auto; background:var(--paper); padding:6px}
+
+/* ---------- Hero ---------- */
+.hero{
+  position:relative; height:clamp(440px,46.6vw,calc(100svh - 12px)); overflow:hidden;
+  background:#7db3e8 url("assets/sky-small.webp") center/cover no-repeat;
+}
+.hero canvas.gl{position:absolute; inset:0; width:100%; height:100%; display:block; cursor:crosshair; touch-action:pan-y}
+.hero.no-gl canvas.gl{display:none}
+.nav{position:absolute; top:16px; left:14px; right:14px; z-index:6; display:flex; justify-content:space-between; align-items:flex-start}
+.nav-left{
+  position:relative; display:flex; align-items:center; gap:10px;
+  width:min(344px,56vw); height:52px; background:#fff; padding-left:14px;
+}
+.nav-left .logo{height:28px; width:auto; display:block}
+/* Logo PNG is square with large white padding (artwork bbox 281..711 x 321..698 of 1000);
+   crop the whitespace with a fixed box so the mark itself renders ~28px tall. Artwork untouched. */
+.logo-crop{position:relative; width:32px; height:28px; flex:0 0 32px; overflow:hidden; display:block}
+.logo-crop img{position:absolute; left:50%; top:50%; width:74px; height:74px; transform:translate(-49.6%,-51%)}
+.logo-crop-sm{width:23px; height:20px; flex-basis:23px}
+.logo-crop-sm img{width:53px; height:53px}
+.nav-left .word{font-size:22px; font-weight:500; letter-spacing:-0.03em; line-height:1}
+.menu-btn{
+  margin-left:auto; width:46px; height:46px; flex:0 0 46px; border:0; background:var(--blue);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; cursor:pointer;
+  transition:background .3s var(--ease);
+}
+.menu-btn:hover{background:var(--blue-hover)}
+.menu-btn span{display:block; width:18px; height:2px; background:#fff; transition:transform .35s var(--ease)}
+.menu-btn:hover span:first-child,.menu-btn.open span:first-child{transform:translateY(-2px)}
+.menu-btn:hover span:last-child,.menu-btn.open span:last-child{transform:translateY(2px)}
+.menu-panel{
+  position:absolute; top:58px; left:0; min-width:210px; background:#fff; padding:8px;
+  box-shadow:0 18px 44px rgba(20,22,28,.18); display:none;
+}
+.menu-panel.open{display:block}
+.menu-panel a{display:block; padding:10px 12px; text-decoration:none; font-size:15px; font-weight:500}
+.menu-panel a:hover{background:#f4f6f9}
+.nav-right{display:flex; align-items:center; gap:20px; height:52px}
+.nav-right .github{
+  color:#fff; font-size:16px; font-weight:500; text-decoration:none;
+  text-shadow:0 1px 10px rgba(10,30,60,.55),0 0 2px rgba(10,30,60,.4);
+}
+.nav-right .github:hover{text-decoration:underline; text-underline-offset:4px}
+.btn-blue{
+  display:inline-flex; align-items:center; justify-content:center; height:52px; padding:0 32px; white-space:nowrap;
+  background:var(--blue); color:#fff; border:0; font-size:16px; font-weight:500; text-decoration:none; cursor:pointer;
+  transition:background .3s var(--ease);
+}
+.btn-blue:hover{background:var(--blue-hover)}
+.hint{
+  position:absolute; bottom:18px; left:50%; transform:translateX(-50%); z-index:5; margin:0;
+  font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:#fff; white-space:nowrap;
+  text-shadow:0 1px 8px rgba(10,30,60,.5); transition:opacity .6s var(--ease); pointer-events:none;
+}
+.hint.gone{opacity:0}
+
+/* ---------- Intro ---------- */
+.intro{padding:52px 24px 0; text-align:center}
+.intro-row{display:flex; align-items:center; gap:16px; max-width:860px; margin:0 auto}
+.intro-row .rule{flex:1; height:1px}
+.intro-row .rule.l{background:linear-gradient(90deg,transparent,var(--hairline))}
+.intro-row .rule.r{background:linear-gradient(90deg,var(--hairline),transparent)}
+.avatars{display:flex; align-items:center}
+.av{
+  width:22px; height:22px; border-radius:50%; flex:0 0 22px; margin-left:-6px;
+  border:2px solid #fff; box-shadow:0 0 0 1px var(--hairline);
+  background-image:url("assets/avatars.webp"); background-size:200% 200%;
+  animation:pop .55s var(--ease) both;
+}
+.av:first-child{margin-left:0}
+.av.a1{background-position:0 0; animation-delay:.05s}
+.av.a2{background-position:100% 0; animation-delay:.13s}
+.av.a3{background-position:0 100%; animation-delay:.21s}
+.av.a4{background-position:100% 100%; animation-delay:.29s}
+@keyframes pop{from{transform:scale(0); opacity:0} to{transform:scale(1); opacity:1}}
+.intro-row .vdiv{width:1px; height:20px; background:var(--hairline)}
+.intro-row .tag{font-size:17px; color:var(--muted); white-space:nowrap}
+.headline{
+  margin:30px auto 0; font-family:var(--serif); font-weight:340; font-optical-sizing:auto;
+  font-size:clamp(40px,4.7vw,68px); line-height:.92; letter-spacing:-0.045em;
+}
+.line-mask{display:block; overflow:hidden; padding-bottom:.09em; margin-bottom:-.09em}
+.line-inner{display:block; transform:translateY(115%); transition:transform 1s var(--ease)}
+.in .line-inner{transform:translateY(0)}
+.line-mask.d2 .line-inner{transition-delay:.09s}
+.setup{max-width:780px; margin:28px auto 0; scroll-margin-top:24px}
+.setup-box{
+  display:flex; align-items:center; gap:16px; border:1px solid var(--hairline); background:#fbfbfc;
+  padding:10px 10px 10px 18px; text-align:left;
+}
+.setup-box code{
+  flex:1; min-width:0; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:13.5px; line-height:1.45; color:var(--ink); overflow-wrap:anywhere;
+}
+.copy-btn{
+  flex:0 0 auto; height:38px; padding:0 18px; border:1px solid var(--hairline); background:#fff;
+  font-size:14px; font-weight:500; color:var(--ink); cursor:pointer; transition:background .3s var(--ease),color .3s var(--ease);
+}
+.copy-btn:hover:not(:disabled){background:var(--ink); color:#fff}
+.copy-btn:disabled{background:#f0f1f3; color:var(--muted); cursor:not-allowed}
+.setup-sub{margin:10px 0 0; font-size:13.5px; color:var(--muted)}
+
+/* ---------- Works-with strip ---------- */
+.works{margin:54px -6px 0; border-top:1px solid var(--hairline); border-bottom:1px solid var(--hairline); overflow:hidden}
+.works-track{display:flex; width:max-content; animation:marquee 26s linear infinite}
+@keyframes marquee{from{transform:translateX(0)} to{transform:translateX(-33.3333%)}}
+.logo-group{display:flex}
+.logo-cell{
+  width:224.5px; height:67px; flex:0 0 224.5px; display:grid; place-items:center;
+  border-right:1px solid var(--hairline); color:var(--muted); font-size:15px; font-weight:500;
+  transition:color .3s var(--ease),background .3s var(--ease); user-select:none;
+}
+.logo-cell:hover{color:var(--ink); background:#f7f8fa}
+
+/* ---------- Features ---------- */
+.features{padding:clamp(70px,10.4vw,150px) clamp(20px,4vw,56px)}
+.features-grid{display:grid; grid-template-columns:minmax(0,1fr) 43.5%; gap:clamp(36px,4.5vw,72px)}
+.feature-left{display:flex; flex-direction:column; min-width:0}
+.tabbar{
+  position:relative; display:grid; grid-template-columns:repeat(4,1fr);
+  width:100%; max-width:580px; height:52px; padding:6px; background:var(--blue);
+}
+.tab-slab{
+  position:absolute; top:6px; bottom:6px; left:6px; width:100px; background:#fff;
+  transition:transform .55s var(--ease),width .55s var(--ease);
+}
+.tab-btn{
+  position:relative; z-index:2; height:40px; border:0; background:transparent; cursor:pointer;
+  color:#fff; font-size:14px; font-weight:500; transition:color .35s var(--ease);
+}
+.tab-btn.active{color:var(--ink)}
+.tab-progress{position:absolute; left:6px; bottom:0; height:2px; width:100px; z-index:3; transition:transform .55s var(--ease),width .55s var(--ease),opacity .3s}
+.tab-progress i{display:block; height:100%; width:100%; background:#fff; transform-origin:left; transform:scaleX(0)}
+.feature-copy{margin-top:clamp(36px,4vw,60px); transition:opacity .35s var(--ease),transform .35s var(--ease),filter .35s var(--ease)}
+.feature-copy.is-swapping,.feature-items.is-swapping{opacity:0; filter:blur(6px); transform:translateY(14px)}
+.feature-heading{
+  margin:0; font-family:var(--serif); font-weight:340; font-optical-sizing:auto;
+  font-size:clamp(34px,3.75vw,54px); line-height:1.02; letter-spacing:-0.02em; max-width:8.7em;
+}
+.feature-para{margin:18px 0 0; font-size:17.5px; line-height:1.55; color:var(--muted); max-width:27.5em}
+.feature-items{
+  margin-top:auto; padding-top:44px; display:grid; grid-template-columns:1fr 1fr; gap:26px 34px; max-width:580px;
+  transition:opacity .35s var(--ease),transform .35s var(--ease),filter .35s var(--ease);
+}
+.fitem svg{width:22px; height:22px; display:block; color:var(--blue)}
+.fitem .flabel{margin-top:8px; font-size:16.5px; font-weight:500; line-height:1.3}
+.fitem .fdesc{margin-top:2px; font-size:14px; color:var(--muted); line-height:1.45}
+.feature-media{position:relative; perspective:900px}
+.img-frame{
+  position:relative; overflow:hidden; height:clamp(340px,37.5vw,540px);
+}
+.img-frame img{
+  position:absolute; left:-12px; top:-12px; width:calc(100% + 24px); height:calc(100% + 24px);
+  object-fit:cover; display:block; will-change:transform;
+}
+.chart-card{
+  position:absolute; top:-26px; right:22px; z-index:4; width:54%; max-width:340px; min-width:220px;
+  border-radius:10px; padding:12px; background:rgba(255,255,255,.34);
+  -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+  box-shadow:0 18px 44px rgba(16,26,44,.20), inset 0 0 0 1px rgba(255,255,255,.35);
+  transform-style:preserve-3d; will-change:transform;
+}
+.chart-panel{background:#fff; border-radius:6px; padding:16px 16px 10px}
+.chart-plot{position:relative; height:118px}
+.chart-bars{position:absolute; inset:0; display:flex; align-items:flex-end; gap:8px; padding:0 2px}
+.bar{
+  flex:1; height:10%; background:#e4e7ec; border-radius:5px 5px 2px 2px; position:relative;
+  transition:height .9s var(--ease);
+}
+.bar.hl{background:var(--blue)}
+.bar.hl::before{
+  content:""; position:absolute; top:6px; left:50%; transform:translateX(-50%);
+  width:7px; height:7px; border-radius:50%; background:#fff;
+}
+.bar.hl::after{
+  content:""; position:absolute; top:18px; left:50%; transform:translateX(-50%);
+  width:12px; height:2px; background:#fff;
+}
+.chart-guide{
+  position:absolute; left:0; right:0; bottom:60%; border-top:2px dashed rgba(255,255,255,.95);
+  filter:drop-shadow(0 1px 1px rgba(20,22,28,.45)); transition:bottom .9s var(--ease);
+}
+.chart-tag{
+  position:absolute; left:0; top:0; transform:translateY(-50%); background:var(--blue); color:#fff;
+  font-size:11px; font-weight:600; line-height:1; padding:5px 9px; border-radius:999px; white-space:nowrap;
+}
+.chart-days{display:flex; margin-top:8px}
+.chart-days span{flex:1; text-align:center; font-size:11px; color:var(--muted)}
+.chart-caption{margin-top:6px; text-align:right; font-size:11px; color:var(--muted)}
+[data-reveal]{opacity:0; transform:translateY(26px); transition:opacity .9s var(--ease),transform .9s var(--ease); transition-delay:var(--d,0ms)}
+[data-reveal].in{opacity:1; transform:translateY(0)}
+.chart-card[data-reveal]{transition:opacity .9s var(--ease); transition-delay:var(--d,0ms)}
+
+/* ---------- Night band ---------- */
+.night{
+  position:relative; height:clamp(300px,31vw,460px); overflow:hidden;
+  background:#7db3e8 url("assets/sky-small.webp") center/cover no-repeat;
+}
+.night canvas.gl{position:absolute; inset:0; width:100%; height:100%; display:block; cursor:crosshair; touch-action:pan-y}
+.night.no-gl canvas.gl{display:none}
+.night-ui{
+  position:absolute; inset:0; z-index:5; display:flex; flex-direction:column; justify-content:space-between;
+  padding:clamp(20px,3vw,36px); pointer-events:none;
+}
+.night-headline{
+  margin:0; font-family:var(--serif); font-weight:340; font-optical-sizing:auto; color:#fff;
+  font-size:clamp(36px,4.4vw,64px); line-height:.98; letter-spacing:-0.03em;
+  text-shadow:0 2px 18px rgba(8,16,34,.45),0 1px 4px rgba(8,16,34,.35);
+}
+.night-bottom{display:flex; align-items:flex-end; justify-content:space-between; gap:24px}
+.night-sentence{
+  margin:0; max-width:430px; color:#fff; font-size:16.5px; line-height:1.5;
+  text-shadow:0 1px 12px rgba(8,16,34,.55),0 1px 3px rgba(8,16,34,.4);
+}
+.btn-light{
+  flex:0 0 auto; display:inline-flex; align-items:center; height:52px; padding:0 32px; pointer-events:auto;
+  background:#fff; color:var(--ink); font-size:16px; font-weight:500; text-decoration:none; border:0; cursor:pointer;
+  transition:background .3s var(--ease),color .3s var(--ease);
+}
+.btn-light:hover{background:var(--blue); color:#fff}
+
+/* ---------- Footer ---------- */
+.footer{display:flex; align-items:center; justify-content:space-between; gap:20px; padding:18px 2px 10px}
+.footer-left{display:flex; align-items:center; gap:9px; font-size:13.5px; color:var(--muted)}
+.footer-left img{height:22px; width:auto; display:block}
+.footer-right{font-size:13.5px; color:var(--muted)}
+.footer-right a{color:var(--muted); text-decoration:none}
+.footer-right a:hover{color:var(--ink); text-decoration:underline; text-underline-offset:3px}
+.footer-right .sep{margin:0 8px}
+
+/* ---------- Responsive ---------- */
+@media (max-width:860px){
+  .nav-left{height:46px; width:min(300px,52vw); padding-left:10px}
+  .nav-left .logo{height:24px}
+  .nav-left .word{font-size:19px}
+  .menu-btn{width:46px; height:46px}
+  .nav-right{height:46px; gap:14px}
+  .nav-right .github{font-size:14px}
+  .btn-blue{height:46px; padding:0 20px; font-size:15px}
+  .btn-light{height:46px; padding:0 22px}
+  .features-grid{grid-template-columns:1fr}
+  .feature-media{order:-1}
+  .feature-items{margin-top:40px}
+  .logo-cell{width:170px; flex-basis:170px}
+  .intro-row .tag{font-size:15px}
+}
+@media (max-width:480px){
+  .nav-left{width:min(176px,46vw)}
+  .nav-right .github{font-size:13px}
+  .btn-blue{padding:0 14px; font-size:14px}
+  .btn-light{white-space:nowrap}
+  .feature-items{grid-template-columns:1fr}
+  .chart-card{width:66%; right:10px; top:-18px}
+  .tab-btn{font-size:12.5px}
+  .setup-box{flex-direction:column; align-items:stretch; padding:14px}
+  .copy-btn{width:100%}
+  .night-bottom{flex-direction:column; align-items:flex-start}
+  .hint{font-size:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .works-track{animation:none}
+  .av{animation:none}
+  .line-inner,[data-reveal]{transform:none; transition:none; opacity:1}
+  .feature-copy,.feature-items,.bar,.chart-guide,.tab-slab,.tab-progress{transition:none}
+}
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <!-- Hero -->
+  <header class="hero" id="hero">
+    <canvas class="gl" id="heroCanvas" aria-label="Cloudy sky that tears like paper to reveal a painting. Move your pointer to tear it further."></canvas>
+    <nav class="nav" aria-label="Main">
+      <div class="nav-left">
+        <span class="logo-crop" role="img" aria-label="Onno logo"><img src="assets/onno-logo.png" alt=""></span>
+        <span class="word">Onno</span>
+        <button class="menu-btn" id="menuBtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menuPanel">
+          <span></span><span></span>
+        </button>
+        <div class="menu-panel" id="menuPanel">
+          <a href="#features">Features</a>
+          <a href="#setup">Get Started</a>
+          <a href="https://github.com/avirooppal/Onno" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </div>
+      <div class="nav-right">
+        <a class="github" href="https://github.com/avirooppal/Onno" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="btn-blue" href="#setup">Get Started</a>
+      </div>
+    </nav>
+    <p class="hint" id="hint">Move to tear the sky</p>
+  </header>
+
+  <!-- Intro -->
+  <section class="intro">
+    <div class="intro-row">
+      <span class="rule l" aria-hidden="true"></span>
+      <span class="avatars" aria-hidden="true">
+        <span class="av a1"></span><span class="av a2"></span><span class="av a3"></span><span class="av a4"></span>
+      </span>
+      <span class="vdiv" aria-hidden="true"></span>
+      <span class="tag">One drive for people and agents</span>
+      <span class="rule r" aria-hidden="true"></span>
+    </div>
+
+    <h1 class="headline observe">
+      <span class="line-mask"><span class="line-inner">One Shared Drive</span></span>
+      <span class="line-mask d2"><span class="line-inner">for Every Agent</span></span>
+    </h1>
+
+    <div class="setup" id="setup">
+      <div class="setup-box">
+        <code id="promptText">Read https://raw.githubusercontent.com/avirooppal/Onno/main/prompt.md and follow it to connect to Onno.</code>
+        <button class="copy-btn" id="copyBtn" type="button">Copy</button>
+      </div>
+      <p class="setup-sub">Paste into your AI IDE. Free and open source. Runs on your own machine.</p>
+    </div>
+  </section>
+
+  <!-- Works with: only verified names (OpenCode stdio MCP verified; MCP tools verified;
+       Windows WinFsp + Linux FUSE3 mounts verified live). Claude Code/Codex/Cursor live apps and
+       macOS live mount are UNVERIFIED in state.md, so they are omitted here. -->
+  <section class="works" aria-label="Works with">
+    <div class="works-track" id="worksTrack">
+      <div class="logo-group">
+        <span class="logo-cell">OpenCode</span>
+        <span class="logo-cell">MCP</span>
+        <span class="logo-cell">Windows</span>
+        <span class="logo-cell">Linux</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section class="features" id="features">
+    <div class="features-grid">
+      <div class="feature-left">
+        <div class="tabbar" id="tabbar" role="tablist" aria-label="Features" data-reveal>
+          <div class="tab-slab" id="tabSlab"></div>
+          <div class="tab-progress" id="tabProgress"><i></i></div>
+          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="0">Mount</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="1">Agents</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="2">History</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="3">Sharing</button>
+        </div>
+
+        <div class="feature-copy" id="featureCopy" data-reveal style="--d:70ms">
+          <h2 class="feature-heading" id="featureHeading">Your files, as a drive</h2>
+          <p class="feature-para" id="featurePara">Mount Onno or sync a folder. Your editor and tools work with ordinary files.</p>
+        </div>
+
+        <div class="feature-items" id="featureItems" data-reveal style="--d:140ms"></div>
+      </div>
+
+      <div class="feature-media" id="featureMedia" data-reveal style="--d:60ms">
+        <div class="img-frame">
+          <img id="statuesImg" src="assets/statues.webp" alt="Classical sandstone statues against a cloudy sky, with a small moon and a torn paper sliver on the right">
+        </div>
+        <div class="chart-card" id="chartCard" data-reveal style="--d:120ms" aria-label="Example activity chart">
+          <div class="chart-panel">
+            <div class="chart-plot">
+              <div class="chart-bars" id="chartBars">
+                <div class="bar" style="height:14%"></div>
+                <div class="bar" style="height:56%"></div>
+                <div class="bar hl" style="height:74%"></div>
+                <div class="bar" style="height:100%"></div>
+                <div class="bar" style="height:74%"></div>
+                <div class="bar" style="height:56%"></div>
+                <div class="bar" style="height:56%"></div>
+              </div>
+              <div class="chart-guide" id="chartGuide"><span class="chart-tag" id="chartTag">File opens</span></div>
+            </div>
+            <div class="chart-days"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+            <div class="chart-caption">Example activity</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Night band -->
+  <section class="night" id="night">
+    <canvas class="gl" id="nightCanvas" aria-label="Daytime sky torn away to reveal a starry night. Move your pointer to tear it further."></canvas>
+    <div class="night-ui">
+      <h2 class="night-headline observe">
+        <span class="line-mask"><span class="line-inner">Your Files,</span></span>
+        <span class="line-mask d2"><span class="line-inner">Your Machines</span></span>
+      </h2>
+      <div class="night-bottom">
+        <p class="night-sentence">Host it yourself, share it with the people you choose, and keep every version.</p>
+        <a class="btn-light" href="#setup">Get Started</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-left">
+      <span class="logo-crop logo-crop-sm" role="img" aria-label="Onno logo"><img src="assets/onno-logo.png" alt=""></span>
+      <span>&copy; 2026 Onno</span>
+    </div>
+    <div class="footer-right">
+      <a href="https://github.com/avirooppal/Onno" target="_blank" rel="noopener noreferrer">GitHub</a><span class="sep">&middot;</span><a href="https://github.com/avirooppal/Onno/blob/main/docs/install.md" target="_blank" rel="noopener noreferrer">Docs</a><span class="sep">&middot;</span><a href="https://github.com/avirooppal/Onno/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
+    </div>
+  </footer>
+
+</div>
+
+<script>
+"use strict";
+const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const CLOCK0 = performance.now() / 1000;
+const nowSec = () => performance.now() / 1000 - CLOCK0;
+
+/* ============================= WebGL torn-paper shader ============================= */
+const VERT = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
+
+const FRAG = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uTex0; /* sky (paper) */
+uniform sampler2D uTex1; /* painting / night sky underneath */
+uniform sampler2D uTex2; /* hand cut-out */
+uniform vec2 uRes;
+uniform float uAspect;
+uniform float uAsp0;
+uniform float uAsp1;
+uniform float uTime;
+uniform float uOpen;      /* hero base-hole opening factor */
+uniform float uNightProg; /* night split sweep 0..1 */
+uniform float uMode;      /* 0 hero, 1 night */
+uniform float uHasHand;
+uniform vec2 uPointer;    /* smoothed, -1..1 */
+uniform vec4 uTears[18];  /* xy position (height units), z radius */
+uniform vec4 uTearMeta[18]; /* x birth time, y duration */
+uniform vec3 uCursor;     /* xy position, z active 0/1 */
+
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float vnoise(vec2 p){
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p){
+  float v = 0.0; float a = 0.5;
+  for(int i = 0; i < 4; i++){ v += a * vnoise(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; }
+  return v / 0.9375;
+}
+float smax(float a, float b, float k){
+  float h = clamp(0.5 + 0.5 * (a - b) / k, 0.0, 1.0);
+  return mix(b, a, h) + k * h * (1.0 - h);
+}
+vec2 coverUV(vec2 q, float texAsp, float zoom){
+  vec2 uv = q / vec2(uAspect, 1.0) + 0.5;
+  if(texAsp > uAspect){ uv.x = 0.5 + (uv.x - 0.5) * (uAspect / texAsp); }
+  else { uv.y = 0.5 + (uv.y - 0.5) * (texAsp / uAspect); }
+  uv = 0.5 + (uv - 0.5) / zoom;
+  return clamp(uv, 0.0, 1.0);
+}
+float edgeNoise(vec2 p){
+  return (vnoise(p * 13.0) - 0.5) * 0.10
+       + (vnoise(p * 42.0 + 19.1) - 0.5) * 0.044
+       + (vnoise(p * 120.0 + 47.7) - 0.5) * 0.012;
+}
+float rectMask(vec2 uv){
+  return smoothstep(0.0, 0.012, uv.x) * (1.0 - smoothstep(0.988, 1.0, uv.x))
+       * smoothstep(0.0, 0.012, uv.y) * (1.0 - smoothstep(0.988, 1.0, uv.y));
+}
+float wristFade(vec2 uv){
+  float wf = smoothstep(0.45, 0.95, uv.x) * smoothstep(0.15, 0.75, uv.x + uv.y - 0.9);
+  return 1.0 - wf;
+}
+
+void main(){
+  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
+
+  /* ---- hole field ---- */
+  float field;
+  if(uMode < 0.5){
+    vec2 d = p - vec2(0.0, -0.03);
+    d.x /= 0.86; /* squeezed 14% horizontally: taller than wide */
+    float baseNoise = (fbm(p * 3.0 + 4.7) - 0.5) * 0.16; /* low-frequency, +/-0.08 */
+    field = 0.235 * uOpen - length(d) + baseNoise * clamp(uOpen * 1.4, 0.0, 1.0);
+  } else {
+    float ease = 1.0 - pow(1.0 - clamp(uNightProg, 0.0, 1.0), 4.0);
+    float lineX = mix(0.62 * uAspect, 0.10 * uAspect, ease) + p.y * 0.10
+                + (fbm(vec2(p.y * 2.1, 8.3)) - 0.5) * 0.34 * clamp(uNightProg * 1.2, 0.0, 1.0);
+    field = p.x - lineX; /* positive on the starry (right) side */
+  }
+  for(int i = 0; i < 18; i++){
+    vec3 tp = uTears[i].xyz;
+    vec2 tm = uTearMeta[i].xy;
+    float age = uTime - tm.x;
+    if(tp.z > 0.0 && age >= 0.0 && age <= tm.y){
+      float tn = age / tm.y;
+      float env = smoothstep(0.0, 0.07, tn) * (1.0 - smoothstep(0.35, 1.0, tn));
+      field = smax(field, tp.z * env - length(p - tp.xy), 0.045);
+    }
+  }
+  if(uCursor.z > 0.5){
+    field = smax(field, 0.075 - length(p - uCursor.xy), 0.045);
+  }
+  float edgeScale = 0.25 + 0.75 * smoothstep(-0.12, 0.02, field);
+  field += edgeNoise(p) * edgeScale;
+
+  float inside = smoothstep(-0.002, 0.002, field);
+  float wCore = mix(0.007, 0.023, vnoise(p * 16.0 + 3.1));
+  float core = smoothstep(-wCore - 0.0015, -wCore * 0.45, field) * (1.0 - smoothstep(-0.0025, 0.0005, field));
+
+  /* ---- sky (the paper) ---- */
+  float driftX = sin(uTime * 6.2831853 / 120.0) * 0.012;
+  vec2 warp = vec2(vnoise(p * 1.7 + vec2(uTime * 0.015, -uTime * 0.011) + 7.3),
+                   vnoise(p * 1.7 - vec2(uTime * 0.011, uTime * 0.014) + 2.9));
+  warp = (warp - 0.5) * 0.012;
+  vec2 skyP = p + vec2(driftX, 0.0) + warp + uPointer * 0.006;
+  vec3 sky = texture2D(uTex0, coverUV(skyP, uAsp0, 1.06)).rgb;
+  float lipD = (field + wCore + 0.024) / 0.020;
+  float lip = exp(-lipD * lipD);
+  float hlD = (field + wCore + 0.004) / 0.0035;
+  float hl = exp(-hlD * hlD);
+  sky *= 1.0 - 0.13 * lip;
+  sky = mix(sky, vec3(1.0), hl * 0.35 * (1.0 - core));
+
+  /* ---- underneath ---- */
+  vec2 underP = p - uPointer * 0.016;
+  vec3 under = texture2D(uTex1, coverUV(underP, uAsp1, 1.10)).rgb;
+  under *= mix(0.42, 1.0, smoothstep(0.0, 0.075, field));
+
+  vec3 col = mix(sky, under, inside);
+
+  /* ---- torn paper core ---- */
+  vec3 coreCol = vec3(0.984, 0.980, 0.965); /* about #fbfaf6 */
+  coreCol *= 0.94 + 0.08 * vnoise(vec2(p.x * 240.0, p.y * 55.0) + 11.0);
+  coreCol *= mix(0.88, 1.0, clamp(-field / max(wCore, 0.0001), 0.0, 1.0));
+  col = mix(col, coreCol, core);
+
+  /* ---- hand ---- */
+  if(uHasHand > 0.5){
+    float appear = smoothstep(0.5, 1.0, uOpen);
+    vec2 hc = vec2(0.045, -0.195) + vec2(0.0, (1.0 - appear) * 0.05);
+    vec2 huv = (p - hc) / 0.5 + 0.5;
+    vec2 huvS = (p - vec2(0.018, -0.024) - hc) / 0.5 + 0.5;
+    float shadowA = texture2D(uTex2, clamp(huvS, 0.0, 1.0)).a * rectMask(huvS) * wristFade(huvS) * appear;
+    col *= 1.0 - 0.42 * shadowA * (1.0 - inside);
+    vec4 ht = texture2D(uTex2, clamp(huv, 0.0, 1.0));
+    float ha = ht.a * rectMask(huv) * wristFade(huv) * appear;
+    float shade = mix(1.0, 0.62, smoothstep(-0.002, 0.002, field));
+    col = mix(col, ht.rgb * shade, clamp(ha, 0.0, 1.0));
+  }
+
+  /* ---- film grain ---- */
+  float g = hash(gl_FragCoord.xy / max(uRes.x, 1.0) * 913.7 + vec2(uTime * 61.7));
+  col += (g - 0.5) * 0.018;
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+function compileShader(gl, type, src){
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh, gl.COMPILE_STATUS)){
+    console.error(gl.getShaderInfoLog(sh));
+    return null;
+  }
+  return sh;
+}
+
+/* On file://, Chromium-family browsers block CORS image loads and taint plain
+   file images for WebGL, so textures.js carries data-URL copies used only there.
+   Over http(s) the local asset files are same-origin and need no CORS mode. */
+let texDataPromise = null;
+function loadTexData(){
+  if(!texDataPromise){
+    texDataPromise = new Promise(res => {
+      if(window.ONNO_TEX) return res(window.ONNO_TEX);
+      const s = document.createElement("script");
+      s.onload = () => res(window.ONNO_TEX || null);
+      s.onerror = () => res(null);
+      s.src = "textures.js";
+      document.head.appendChild(s);
+    });
+  }
+  return texDataPromise;
+}
+
+class TearCanvas{
+  constructor(canvas, host, opts){
+    this.canvas = canvas; this.host = host; this.opts = opts;
+    this.ok = false; this.loaded = false; this.visible = false;
+    this.openAt = Infinity; this.aspect = 1; this.w = 0; this.h = 0;
+    this.tears = []; this.cursor = {x:0, y:0, active:false};
+    this.pointer = {x:0, y:0, tx:0, ty:0};
+    this.lastTearPos = null;
+    const gl = canvas.getContext("webgl", {alpha:false, antialias:false, depth:false, stencil:false, preserveDrawingBuffer:true});
+    if(!gl){ host.classList.add("no-gl"); return; }
+    this.gl = gl;
+    const vs = compileShader(gl, gl.VERTEX_SHADER, VERT);
+    const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG);
+    if(!vs || !fs){ host.classList.add("no-gl"); return; }
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+    if(!gl.getProgramParameter(prog, gl.LINK_STATUS)){ host.classList.add("no-gl"); return; }
+    this.prog = prog;
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "aPos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    this.u = {};
+    ["uRes","uAspect","uAsp0","uAsp1","uTime","uOpen","uNightProg","uMode","uHasHand","uPointer","uCursor"].forEach(n => {
+      this.u[n] = gl.getUniformLocation(prog, n);
+    });
+    this.uTears = gl.getUniformLocation(prog, "uTears[0]");
+    this.uTearMeta = gl.getUniformLocation(prog, "uTearMeta[0]");
+    gl.uniform1i(gl.getUniformLocation(prog, "uTex0"), 0);
+    gl.uniform1i(gl.getUniformLocation(prog, "uTex1"), 1);
+    gl.uniform1i(gl.getUniformLocation(prog, "uTex2"), 2);
+    gl.uniform1f(this.u.uMode, opts.mode);
+    gl.uniform1f(this.u.uHasHand, opts.hasHand ? 1 : 0);
+    // dummy 1x1 texture for unused slots
+    this.textures = [null, null, null];
+    for(let i = 0; i < 3; i++){
+      const t = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([120,140,180,255]));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      this.textures[i] = t;
+    }
+    this.aspects = [16/9, 16/9];
+    this.ok = true;
+    this.loadTextures();
+    this.bindPointer();
+    new IntersectionObserver(es => { es.forEach(e => { this.visible = e.isIntersecting; }); }, {threshold: 0.03}).observe(host);
+  }
+  async loadTextures(){
+    const gl = this.gl;
+    const isFile = location.protocol === "file:";
+    const data = isFile ? await loadTexData() : null;
+    const jobs = this.opts.textures.map((url, slot) => new Promise(resolve => {
+      const src = (data && this.opts.texKeys[slot] && data[this.opts.texKeys[slot]]) || url;
+      if(!src){ resolve(true); return; }
+      const img = new Image();
+      img.onload = () => {
+        gl.activeTexture(gl.TEXTURE0 + slot);
+        gl.bindTexture(gl.TEXTURE_2D, this.textures[slot]);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        try{ gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); }
+        catch(e){ resolve(false); return; }
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        if(slot < 2) this.aspects[slot] = img.naturalWidth / Math.max(img.naturalHeight, 1);
+        resolve(true);
+      };
+      img.onerror = () => resolve(false);
+      img.src = src;
+    }));
+    const results = await Promise.all(jobs);
+    if(!results.every(Boolean)){
+      /* Texture upload failed (e.g. blocked origin): show the plain CSS photo
+         background instead of rendering with placeholder textures. */
+      this.host.classList.add("no-gl");
+      this.ok = false;
+      return;
+    }
+    this.loaded = true;
+    this.openAt = nowSec() + (this.opts.mode === 0 ? 0.35 : 0.25);
+  }
+  toP(e){
+    const r = this.canvas.getBoundingClientRect();
+    const nx = (e.clientX - r.left) / Math.max(r.width, 1);
+    const ny = (e.clientY - r.top) / Math.max(r.height, 1);
+    const aspect = r.width / Math.max(r.height, 1);
+    return { px:(nx - 0.5) * aspect, py:0.5 - ny, nx: nx * 2 - 1, ny: ny * 2 - 1 };
+  }
+  addTear(x, y, radius, dur){
+    if(REDUCED) return;
+    this.tears.push({x, y, r: radius, start: nowSec(), dur});
+    if(this.tears.length > 18) this.tears.shift();
+  }
+  bindPointer(){
+    const c = this.canvas;
+    c.addEventListener("pointermove", e => {
+      const p = this.toP(e);
+      this.cursor = {x:p.px, y:p.py, active:true};
+      this.pointer.tx = p.nx; this.pointer.ty = -p.ny;
+      if(this.opts.onFirstMove) this.opts.onFirstMove();
+      if(!REDUCED && this.lastTearPos){
+        const dx = p.px - this.lastTearPos.x, dy = p.py - this.lastTearPos.y;
+        if(Math.hypot(dx, dy) >= 0.055){
+          this.addTear(p.px, p.py, 0.085 + Math.random() * 0.03, this.opts.tearDur);
+          this.lastTearPos = {x:p.px, y:p.py};
+        }
+      } else if(!REDUCED){
+        this.lastTearPos = {x:p.px, y:p.py};
+      }
+    });
+    c.addEventListener("pointerdown", e => {
+      const p = this.toP(e);
+      this.cursor = {x:p.px, y:p.py, active:true};
+      this.addTear(p.px, p.py, 0.17, this.opts.clickDur);
+      this.lastTearPos = {x:p.px, y:p.py};
+      if(this.opts.onFirstMove) this.opts.onFirstMove();
+    });
+    c.addEventListener("pointerleave", () => { this.cursor.active = false; this.lastTearPos = null; });
+  }
+  resize(){
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const w = Math.round(this.canvas.clientWidth * dpr);
+    const h = Math.round(this.canvas.clientHeight * dpr);
+    if(w > 0 && h > 0 && (w !== this.w || h !== this.h)){
+      this.w = w; this.h = h; this.aspect = w / h;
+      this.canvas.width = w; this.canvas.height = h;
+      this.gl.viewport(0, 0, w, h);
+    }
+  }
+  easeOutQuart(t){ return 1 - Math.pow(1 - t, 4); }
+  render(){
+    if(!this.ok || !this.loaded || !this.visible) return;
+    this.resize();
+    if(this.w === 0) return;
+    const gl = this.gl;
+    gl.useProgram(this.prog);
+    for(let i = 0; i < 3; i++){
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, this.textures[i]);
+    }
+    const tNow = REDUCED ? 0.8 : nowSec();
+    let open = 1, nightProg = 1;
+    if(!REDUCED){
+      const elapsed = nowSec() - this.openAt;
+      if(this.opts.mode === 0){
+        const t = Math.min(Math.max(elapsed / 1.5, 0), 1);
+        open = t >= 1 ? 1 : this.easeOutQuart(t) + 0.06 * Math.sin(t * Math.PI) * (1 - t);
+      } else {
+        nightProg = this.easeOutQuart(Math.min(Math.max(elapsed / 1.6, 0), 1));
+      }
+    }
+    // prune dead tears
+    this.tears = this.tears.filter(tr => tNow - tr.start <= tr.dur);
+    const tearArr = new Float32Array(18 * 4);
+    const metaArr = new Float32Array(18 * 4);
+    this.tears.forEach((tr, i) => {
+      tearArr.set([tr.x, tr.y, tr.r, 0], i * 4);
+      metaArr.set([tr.start, tr.dur, 0, 0], i * 4);
+    });
+    // smooth pointer parallax
+    const pt = this.pointer;
+    pt.x += (pt.tx - pt.x) * 0.07; pt.y += (pt.ty - pt.y) * 0.07;
+    gl.uniform2f(this.u.uRes, this.w, this.h);
+    gl.uniform1f(this.u.uAspect, this.aspect);
+    gl.uniform1f(this.u.uAsp0, this.aspects[0]);
+    gl.uniform1f(this.u.uAsp1, this.aspects[1]);
+    gl.uniform1f(this.u.uTime, tNow);
+    gl.uniform1f(this.u.uOpen, open);
+    gl.uniform1f(this.u.uNightProg, nightProg);
+    gl.uniform2f(this.u.uPointer, pt.x, pt.y);
+    gl.uniform3f(this.u.uCursor, this.cursor.x, this.cursor.y, (!REDUCED && this.cursor.active) ? 1 : 0);
+    gl.uniform4fv(this.uTears, tearArr);
+    gl.uniform4fv(this.uTearMeta, metaArr);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+}
+
+let hintHidden = false;
+const heroGL = new TearCanvas(
+  document.getElementById("heroCanvas"),
+  document.getElementById("hero"),
+  {
+    mode: 0, hasHand: true,
+    textures: ["assets/sky.webp", "assets/painting.webp", "assets/hand.webp"],
+    texKeys: ["sky", "painting", "hand"],
+    tearDur: 2.8, clickDur: 4.2,
+    onFirstMove: () => { if(!hintHidden){ hintHidden = true; document.getElementById("hint").classList.add("gone"); } }
+  }
+);
+const nightGL = new TearCanvas(
+  document.getElementById("nightCanvas"),
+  document.getElementById("night"),
+  {
+    mode: 1, hasHand: false,
+    textures: ["assets/sky.webp", "assets/night.webp", null],
+    texKeys: ["sky", "night", null],
+    tearDur: 3.6, clickDur: 3.6
+  }
+);
+(function tick(){
+  heroGL.render();
+  nightGL.render();
+  requestAnimationFrame(tick);
+})();
+
+/* ============================= Copy prompt ============================= */
+(function(){
+  const copyBtn = document.getElementById("copyBtn");
+  const promptText = document.getElementById("promptText");
+  if(!copyBtn || !promptText) return;
+  let timer = null;
+  copyBtn.addEventListener("click", async () => {
+    const text = promptText.textContent.trim();
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    copyBtn.textContent = "Copied";
+    clearTimeout(timer);
+    timer = setTimeout(() => { copyBtn.textContent = "Copy"; }, 1800);
+  });
+})();
+
+/* ============================= Menu ============================= */
+const menuBtn = document.getElementById("menuBtn");
+const menuPanel = document.getElementById("menuPanel");
+function setMenu(open){
+  menuBtn.classList.toggle("open", open);
+  menuPanel.classList.toggle("open", open);
+  menuBtn.setAttribute("aria-expanded", String(open));
+}
+menuBtn.addEventListener("click", () => setMenu(!menuPanel.classList.contains("open")));
+menuPanel.addEventListener("click", () => setMenu(false));
+document.addEventListener("keydown", e => { if(e.key === "Escape") setMenu(false); });
+document.addEventListener("click", e => {
+  if(!menuPanel.contains(e.target) && !menuBtn.contains(e.target)) setMenu(false);
+});
+
+/* ============================= Works strip (3 copies) ============================= */
+(function(){
+  const track = document.getElementById("worksTrack");
+  const group = track.querySelector(".logo-group");
+  for(let i = 0; i < 2; i++){
+    const clone = group.cloneNode(true);
+    clone.setAttribute("aria-hidden", "true");
+    track.appendChild(clone);
+  }
+})();
+
+/* ============================= Reveal on scroll ============================= */
+const io = new IntersectionObserver(entries => {
+  entries.forEach(en => {
+    if(en.isIntersecting){ en.target.classList.add("in"); io.unobserve(en.target); }
+  });
+}, {threshold: 0.18});
+document.querySelectorAll("[data-reveal], .observe").forEach(el => io.observe(el));
+
+/* ============================= Features: tabs + chart ============================= */
+const ICONS = {
+  "Mount": '<rect x="3" y="7" width="18" height="10"/><circle cx="7.5" cy="12" r="1" fill="currentColor" stroke="none"/><path d="M7 17h4"/>',
+  "Sync": '<path d="M20 12a8 8 0 0 1-14.9 3M4 12a8 8 0 0 1 14.9-3"/><path d="M18.5 4v5h-5M5.5 20v-5h5"/>',
+  "Offline": '<path d="M7 18h10a4 4 0 0 0 .5-7.97A5.5 5.5 0 0 0 6.7 8.6 4.5 4.5 0 0 0 7 18z"/><path d="M4 4l16 16"/>',
+  "Large files": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6M9.5 13.5 12 11l2.5 2.5"/>',
+  "MCP": '<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5 6 16.8M12 7.5l6 9.3M7.5 19h9"/>',
+  "Scoped access": '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  "Search": '<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5 21 21"/>',
+  "Handoffs": '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8 7.5 15 15M16 8.5 9 16.5"/>',
+  "Versions": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  "Restore": '<path d="M4 10a8 8 0 1 1-.5 5"/><path d="M4 4v6h6"/>',
+  "Trash": '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+  "Conflicts": '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M6 7v10M18 7v4a4 4 0 0 1-4 4h-2"/>',
+  "Invite": '<rect x="3" y="6" width="18" height="13"/><path d="M3 7l9 6 9-6"/>',
+  "Approve": '<circle cx="10" cy="8" r="3.5"/><path d="M4 20c.8-3.2 3-5 6-5 1.5 0 2.8.5 3.8 1.4"/><path d="M14.5 17.5 16.5 19.5 21 15"/>',
+  "Read only": '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  "Revoke": '<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>'
+};
+const TABS = [
+  {
+    heading: "Your files, as a drive",
+    para: "Mount Onno or sync a folder. Your editor and tools work with ordinary files.",
+    items: [["Mount","Your files as a drive"],["Sync","Sync a folder both ways"],["Offline","Cached files stay usable"],["Large files","Streams within memory limits"]],
+    tag: "File opens", bars: [14,56,74,100,74,56,56], hl: 2, guide: 60
+  },
+  {
+    heading: "Agents work from the same files",
+    para: "Connect over MCP. One agent writes research, the next one picks it up.",
+    items: [["MCP","12 folder-scoped tools"],["Scoped access","Tokens limit each folder"],["Search","Find names and text"],["Handoffs","Next agent picks up"]],
+    tag: "Agent edits", bars: [40,48,62,70,96,30,22], hl: 4, guide: 38
+  },
+  {
+    heading: "Undo what went wrong",
+    para: "See who changed each file, restore an earlier version and keep both copies when edits clash.",
+    items: [["Versions","Every change is kept"],["Restore","Bring back any version"],["Trash","Recover files for 90 days"],["Conflicts","Both copies are preserved"]],
+    tag: "Versions", bars: [30,44,58,88,72,90,64], hl: 3, guide: 50
+  },
+  {
+    heading: "Share with one command",
+    para: "Send an invite command, approve the other PC and choose which folders it can reach.",
+    items: [["Invite","Invite another PC simply"],["Approve","Host approves the connection"],["Read only","Share folders without writes"],["Revoke","Remove access at once"]],
+    tag: "Syncs", bars: [52,92,66,60,78,36,44], hl: 1, guide: 30
+  }
+];
+const tabBtns = Array.from(document.querySelectorAll(".tab-btn"));
+const tabSlab = document.getElementById("tabSlab");
+const tabProgress = document.getElementById("tabProgress");
+const tabProgressFill = tabProgress.querySelector("i");
+const featureCopy = document.getElementById("featureCopy");
+const featureItems = document.getElementById("featureItems");
+const chartBars = Array.from(document.querySelectorAll("#chartBars .bar"));
+const chartGuide = document.getElementById("chartGuide");
+const chartTag = document.getElementById("chartTag");
+chartBars.forEach((b, i) => { b.style.transitionDelay = (i * 45) + "ms"; });
+
+let activeTab = 0;
+let autoAdvance = true;
+let progressPaused = false;
+let progressElapsed = 0;
+let swapping = false;
+
+function positionSlab(){
+  const btn = tabBtns[activeTab];
+  if(!btn) return;
+  const x = btn.offsetLeft - 6;
+  tabSlab.style.width = btn.offsetWidth + "px";
+  tabSlab.style.transform = "translateX(" + x + "px)";
+  tabProgress.style.width = btn.offsetWidth + "px";
+  tabProgress.style.transform = "translateX(" + x + "px)";
+}
+function renderTab(i){
+  const d = TABS[i];
+  document.getElementById("featureHeading").textContent = d.heading;
+  document.getElementById("featurePara").textContent = d.para;
+  featureItems.innerHTML = d.items.map(([label, desc]) =>
+    '<div class="fitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    (ICONS[label] || "") + '</svg><div class="flabel">' + label + '</div><div class="fdesc">' + desc + "</div></div>"
+  ).join("");
+  chartTag.textContent = d.tag;
+  chartGuide.style.bottom = d.guide + "%";
+  chartBars.forEach((b, bi) => {
+    b.style.height = d.bars[bi] + "%";
+    b.classList.toggle("hl", bi === d.hl);
+  });
+}
+function activateTab(i, isUser){
+  if(i === activeTab && !isUser) return;
+  if(isUser) autoAdvance = false;
+  tabBtns.forEach((b, bi) => {
+    b.classList.toggle("active", bi === i);
+    b.setAttribute("aria-selected", String(bi === i));
+  });
+  activeTab = i;
+  positionSlab();
+  progressElapsed = 0;
+  tabProgress.style.opacity = autoAdvance ? "1" : "0";
+  if(REDUCED || swapping){ renderTab(i); return; }
+  swapping = true;
+  featureCopy.classList.add("is-swapping");
+  featureItems.classList.add("is-swapping");
+  setTimeout(() => {
+    renderTab(i);
+    featureCopy.classList.remove("is-swapping");
+    featureItems.classList.remove("is-swapping");
+    swapping = false;
+  }, 340);
+}
+renderTab(0);
+positionSlab();
+window.addEventListener("resize", positionSlab);
+tabBtns.forEach((btn, i) => {
+  btn.addEventListener("click", () => activateTab(i, true));
+  btn.addEventListener("keydown", e => {
+    let next = null;
+    if(e.key === "ArrowRight") next = (i + 1) % 4;
+    if(e.key === "ArrowLeft") next = (i + 3) % 4;
+    if(e.key === "Home") next = 0;
+    if(e.key === "End") next = 3;
+    if(next !== null){ e.preventDefault(); activateTab(next, true); tabBtns[next].focus(); }
+  });
+});
+const tabbar = document.getElementById("tabbar");
+tabbar.addEventListener("mouseenter", () => { progressPaused = true; });
+tabbar.addEventListener("mouseleave", () => { progressPaused = false; });
+tabbar.addEventListener("focusin", () => { progressPaused = true; });
+tabbar.addEventListener("focusout", () => { progressPaused = false; });
+let lastProgTick = performance.now();
+(function progressTick(ts){
+  const dt = ts - lastProgTick; lastProgTick = ts;
+  if(autoAdvance && !progressPaused && !REDUCED){
+    progressElapsed += dt;
+    if(progressElapsed >= 4200){
+      progressElapsed = 0;
+      activateTab((activeTab + 1) % 4, false);
+    }
+  }
+  tabProgressFill.style.transform = "scaleX(" + Math.min(progressElapsed / 4200, 1) + ")";
+  requestAnimationFrame(progressTick);
+})(performance.now());
+
+/* ============================= Feature parallax ============================= */
+(function(){
+  if(REDUCED) return;
+  const media = document.getElementById("featureMedia");
+  const img = document.getElementById("statuesImg");
+  const card = document.getElementById("chartCard");
+  let tx = 0, ty = 0, cx = 0, cy = 0;
+  media.addEventListener("pointermove", e => {
+    const r = media.getBoundingClientRect();
+    tx = ((e.clientX - r.left) / Math.max(r.width, 1)) * 2 - 1;
+    ty = ((e.clientY - r.top) / Math.max(r.height, 1)) * 2 - 1;
+  });
+  media.addEventListener("pointerleave", () => { tx = 0; ty = 0; });
+  (function pxTick(){
+    cx += (tx - cx) * 0.08; cy += (ty - cy) * 0.08;
+    img.style.transform = "translate(" + (-cx * 10) + "px," + (-cy * 10) + "px)";
+    card.style.transform = "translate(" + (cx * 14) + "px," + (cy * 14) + "px) rotateY(" + (cx * 5) + "deg) rotateX(" + (-cy * 5) + "deg)";
+    requestAnimationFrame(pxTick);
+  })();
+})();
+</script>
+</body>
+</html>
