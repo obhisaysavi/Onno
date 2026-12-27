@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -183,6 +184,8 @@ func EnsureSelfSignedCert(certDir string, nowFn func() time.Time) (tls.Certifica
 	if hostname != "" && hostname != "localhost" {
 		dnsNames = append(dnsNames, hostname)
 	}
+	ipAddrs := []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}
+	ipAddrs = append(ipAddrs, DiscoverLANIPs()...)
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject: pkix.Name{
@@ -195,7 +198,7 @@ func EnsureSelfSignedCert(certDir string, nowFn func() time.Time) (tls.Certifica
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 		DNSNames:              dnsNames,
-		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		IPAddresses:           ipAddrs,
 	}
 
 	derBytes, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &privKey.PublicKey, privKey)
@@ -267,6 +270,85 @@ func pubMatch(cert *x509.Certificate, pub *ecdsa.PublicKey) bool {
 		return false
 	}
 	return certPub.Equal(pub)
+}
+
+// DiscoverLANIPs returns sorted non-loopback, non-link-local IPv4 addresses on active interfaces,
+// prioritizing RFC1918 private LAN addresses so second devices on the same network can connect easily.
+func DiscoverLANIPs() []net.IP {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	seen := make(map[string]net.IP)
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip == nil {
+				continue
+			}
+			v4 := ip.To4()
+			if v4 == nil || v4.IsLoopback() || v4.IsLinkLocalUnicast() || v4.IsUnspecified() {
+				continue
+			}
+			seen[v4.String()] = v4
+		}
+	}
+	ips := make([]net.IP, 0, len(seen))
+	for _, ip := range seen {
+		ips = append(ips, ip)
+	}
+	sort.Slice(ips, func(i, j int) bool {
+		pi := ips[i].IsPrivate()
+		pj := ips[j].IsPrivate()
+		if pi != pj {
+			return pi
+		}
+		return ips[i].String() < ips[j].String()
+	})
+	return ips
+}
+
+// AdvertisedLANURLs computes reachable non-loopback hub URLs for connecting a second device.
+// Returns nil when the hub listens strictly on loopback.
+func AdvertisedLANURLs(listenAddr string, mode TLSMode, domain string) []string {
+	if mode == TLSModeAuto && strings.TrimSpace(domain) != "" {
+		return []string{"https://" + strings.TrimSpace(domain)}
+	}
+	if IsLoopbackListenAddr(listenAddr) {
+		return nil
+	}
+	scheme := "https"
+	if mode == TLSModeProxy || mode == TLSModeInsecure {
+		scheme = "http"
+	}
+	host, port, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return nil
+	}
+	host = strings.TrimSpace(host)
+	isWildcard := host == "" || host == "0.0.0.0" || host == "::"
+	if !isWildcard {
+		return []string{fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(host, port))}
+	}
+	ips := DiscoverLANIPs()
+	urls := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		urls = append(urls, fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(ip.String(), port)))
+	}
+	return urls
 }
 
 // BuildAutoTLSConfig configures Let's Encrypt ACME auto-TLS via autocert.

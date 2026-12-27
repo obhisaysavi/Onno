@@ -9,6 +9,9 @@ export interface HealthResponse {
   setup_required: boolean;
   tls_mode: string;
   insecure_http_warning: boolean;
+  tls_fingerprint_sha256?: string;
+  listen_is_loopback?: boolean;
+  lan_urls?: string[];
 }
 
 export interface User {
@@ -72,6 +75,10 @@ export interface ConnectCodeRecord {
 export interface CreateConnectCodeResponse {
   connect_code: ConnectCodeRecord;
   code: string;
+  tls_mode?: string;
+  tls_fingerprint_sha256?: string;
+  listen_is_loopback?: boolean;
+  lan_urls?: string[];
 }
 
 export interface HubSettings {

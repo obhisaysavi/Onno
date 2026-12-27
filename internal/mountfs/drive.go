@@ -734,9 +734,16 @@ func (v *VirtualDrive) FlushWriteback(ctx context.Context) (FlushReport, error) 
 				EntryID:          it.EntryID,
 				ExpectedRevision: it.BaseRevision,
 			})
+			deleteConflict := false
 			if err != nil {
 				var apiErr *syncengine.APIError
-				if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+				if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict {
+					// Delete vs. Edit: hub has a newer edit, so Edit wins (spec/03 §6).
+					// Drop the obsolete local delete so subsequent queued mutations are never blocked.
+					deleteConflict = true
+					report.Conflicts++
+					v.cache.Remove(it.Path)
+				} else if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
 					if isHubUnreachable(err) {
 						v.setStatus("offline", err.Error())
 					} else {
@@ -751,7 +758,12 @@ func (v *VirtualDrive) FlushWriteback(ctx context.Context) (FlushReport, error) 
 				return report, err
 			}
 			report.Flushed++
-			report.Results = append(report.Results, FlushResult{ItemID: it.ID, Op: it.Op, Path: it.Path})
+			report.Results = append(report.Results, FlushResult{
+				ItemID:   it.ID,
+				Op:       it.Op,
+				Path:     it.Path,
+				Conflict: deleteConflict,
+			})
 
 		case wbOpRename:
 			meta, err := v.engine.Client().Move(ctx, drive.MoveRequest{

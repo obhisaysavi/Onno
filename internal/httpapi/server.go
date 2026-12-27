@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/onno-drive/onno/internal/auth"
@@ -48,6 +49,9 @@ type Server struct {
 	trustedProxies []netip.Prefix
 	behindProxy    bool
 	tlsMode        TLSMode
+	tlsMu          sync.RWMutex
+	tlsFingerprint string
+	tlsCert        *tls.Certificate
 	logger         *slog.Logger
 	handler        http.Handler
 }
@@ -132,8 +136,27 @@ func NewServer(st *store.Store, authSvc *auth.Service, cfg ServerConfig) (*Serve
 	})
 	authSvc.OnTokenRevoked(s.mcpHandler.RevokeToken)
 	authSvc.OnUserDisabled(s.mcpHandler.RevokeUser)
+	if mode == TLSModeSelfSigned && cfg.DataDir != "" {
+		certDir := filepath.Join(cfg.DataDir, "certs")
+		if tlsCert, fp, certErr := EnsureSelfSignedCert(certDir, cfg.Clock); certErr == nil {
+			s.tlsCert = &tlsCert
+			s.tlsFingerprint = fp
+		}
+	}
 	s.handler = s.buildHandler()
 	return s, nil
+}
+
+// TLSFingerprintSHA256 returns the hub's self-signed SPKI public-key SHA-256 fingerprint (empty unless self-signed TLS).
+func (s *Server) TLSFingerprintSHA256() string {
+	s.tlsMu.RLock()
+	defer s.tlsMu.RUnlock()
+	return s.tlsFingerprint
+}
+
+// LANURLs returns reachable non-loopback hub URLs for pairing second devices (empty if listening strictly on loopback).
+func (s *Server) LANURLs() []string {
+	return AdvertisedLANURLs(s.cfg.ListenAddr, s.tlsMode, s.cfg.Domain)
 }
 
 // Handler returns the root http.Handler (useful for httptest).
@@ -263,19 +286,41 @@ func (s *Server) Run(ctx context.Context) error {
 			errCh <- httpSrv.ListenAndServeTLS("", "")
 		}()
 	case TLSModeSelfSigned:
-		certDir := filepath.Join(s.cfg.DataDir, "certs")
-		tlsCert, fp, err := EnsureSelfSignedCert(certDir, s.cfg.Clock)
-		if err != nil {
-			return err
+		var (
+			tlsCert tls.Certificate
+			fp      string
+			err     error
+		)
+		s.tlsMu.RLock()
+		if s.tlsCert != nil && s.tlsFingerprint != "" {
+			tlsCert = *s.tlsCert
+			fp = s.tlsFingerprint
+		}
+		s.tlsMu.RUnlock()
+		if fp == "" {
+			certDir := filepath.Join(s.cfg.DataDir, "certs")
+			tlsCert, fp, err = EnsureSelfSignedCert(certDir, s.cfg.Clock)
+			if err != nil {
+				return err
+			}
+			s.tlsMu.Lock()
+			s.tlsCert = &tlsCert
+			s.tlsFingerprint = fp
+			s.tlsMu.Unlock()
 		}
 		httpSrv.TLSConfig = &tls.Config{
 			MinVersion:   tls.VersionTLS12,
 			Certificates: []tls.Certificate{tlsCert},
 		}
+		lanURLs := s.LANURLs()
 		s.logger.Info("starting hub with self-signed TLS (browsers/phones will show a certificate warning; use --domain or Tailscale for trusted HTTPS)",
 			"addr", s.cfg.ListenAddr,
 			"pubkey_sha256", fp,
+			"lan_urls", strings.Join(lanURLs, ", "),
 		)
+		if IsLoopbackListenAddr(s.cfg.ListenAddr) {
+			s.logger.Info("hub is bound to loopback only; restart with --listen 0.0.0.0:8443 to connect a second device on your LAN")
+		}
 		go func() {
 			errCh <- httpSrv.ListenAndServeTLS("", "")
 		}()

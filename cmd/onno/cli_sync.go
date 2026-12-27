@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -58,7 +59,7 @@ func runConnect(args []string, stdout, stderr io.Writer) int {
 		StateDBPath: stateDB,
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "onno connect: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "onno connect: %s\n", formatConnectError(hubURL, *pin, err))
 		return 1
 	}
 
@@ -86,8 +87,27 @@ func runConnect(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	_, _ = fmt.Fprintln(stdout, "Run `onno sync` to start syncing.")
+	_, _ = fmt.Fprintln(stdout, "Next: Run `onno sync` to start syncing now (or re-run with --install-service to auto-start on login).")
 	return 0
+}
+
+func formatConnectError(hubURL, pin string, err error) string {
+	msg := err.Error()
+	lower := strings.ToLower(msg)
+	if strings.TrimSpace(pin) == "" && (strings.Contains(lower, "unknown authority") || strings.Contains(lower, "x509:") || strings.Contains(lower, "certificate")) {
+		return msg + "\nHint: This hub uses a self-signed TLS certificate. Copy the full command including --pin <sha256> from Devices & Agents -> Connect device in the hub Web UI."
+	}
+	isConnErr := strings.Contains(lower, "connection refused") || strings.Contains(lower, "connectex") || strings.Contains(lower, "i/o timeout") || strings.Contains(lower, "no route to host")
+	if isConnErr {
+		if u, uerr := url.Parse(hubURL); uerr == nil {
+			host := strings.ToLower(u.Hostname())
+			if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+				return msg + "\nHint: localhost/127.0.0.1 points to THIS machine, not your hub. Use your hub's LAN IP and ensure the hub was started with `onno hub --listen 0.0.0.0:8443`."
+			}
+		}
+		return msg + "\nHint: Verify the hub is running with `--listen 0.0.0.0:8443` and that your local firewall allows the hub port."
+	}
+	return msg
 }
 
 func runSync(args []string, stdout, stderr io.Writer) int {

@@ -20,14 +20,22 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "store_error", "failed to check setup state", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"status":                "ok",
 		"version":               s.cfg.Version,
 		"instance_id":           meta.InstanceID,
 		"setup_required":        setupReq,
 		"tls_mode":              string(s.tlsMode),
 		"insecure_http_warning": s.tlsMode == TLSModeInsecure,
-	})
+		"listen_is_loopback":    IsLoopbackListenAddr(s.cfg.ListenAddr),
+	}
+	if fp := s.TLSFingerprintSHA256(); fp != "" {
+		resp["tls_fingerprint_sha256"] = fp
+	}
+	if lanURLs := s.LANURLs(); len(lanURLs) > 0 {
+		resp["lan_urls"] = lanURLs
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
@@ -158,10 +166,19 @@ func (s *Server) handleCreateConnectCode(w http.ResponseWriter, r *http.Request)
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"connect_code": cc,
-		"code":         rawCode,
-	})
+	resp := map[string]any{
+		"connect_code":       cc,
+		"code":               rawCode,
+		"tls_mode":           string(s.tlsMode),
+		"listen_is_loopback": IsLoopbackListenAddr(s.cfg.ListenAddr),
+	}
+	if fp := s.TLSFingerprintSHA256(); fp != "" {
+		resp["tls_fingerprint_sha256"] = fp
+	}
+	if lanURLs := s.LANURLs(); len(lanURLs) > 0 {
+		resp["lan_urls"] = lanURLs
+	}
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 func (s *Server) handleExchangeConnectCode(w http.ResponseWriter, r *http.Request) {

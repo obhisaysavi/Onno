@@ -825,17 +825,69 @@ func (e *Engine) applyRemoteChangeLocked(ctx context.Context, ch store.ChangeEve
 		oldLocal := e.localPath(oldPath)
 		newLocal := e.localPath(meta.PathNFC)
 		if !prev.IsDir {
-			// If local file at old path was NOT modified, remove old path before downloading/renaming.
-			if localSHA, _, err := e.hashLocalFile(oldLocal); err == nil && localSHA == prev.SHA256 {
-				_ = os.Remove(oldLocal)
-			} else if err == nil {
-				// Rename vs. Edit: move locally edited file to the new path so local scan uploads edit there!
-				_ = os.MkdirAll(filepath.Dir(newLocal), 0o750)
-				_ = os.Rename(oldLocal, newLocal)
+			localSHA, _, hashErr := e.hashLocalFile(oldLocal)
+			if hashErr != nil {
+				if !os.IsNotExist(hashErr) {
+					// Locked local file: retry later without dropping or corrupting state.
+					e.recordRetryLocked(ctx, oldPath, hashErr)
+					return nil
+				}
+				// Already gone locally; just untrack oldPath and materialize new path.
+			} else if localSHA == prev.SHA256 {
+				// Unmodified local file at old path: remove safely before materializing new path.
+				if rmErr := os.Remove(oldLocal); rmErr != nil && !os.IsNotExist(rmErr) {
+					e.recordRetryLocked(ctx, oldPath, rmErr)
+					return nil
+				}
+			} else {
+				// Rename vs. Edit: oldLocal has unsynced local edits!
+				if _, destStatErr := os.Lstat(newLocal); os.IsNotExist(destStatErr) {
+					if err := os.MkdirAll(filepath.Dir(newLocal), 0o750); err != nil {
+						return err
+					}
+					if err := os.Rename(oldLocal, newLocal); err != nil {
+						if isLikelyLockError(err) {
+							e.recordRetryLocked(ctx, oldPath, err)
+							return nil
+						}
+						return err
+					}
+					_ = e.state.DeleteEntry(ctx, oldPath)
+					prev.PathNFC = meta.PathNFC
+					prev.PathCI = strings.ToLower(meta.PathNFC)
+					_ = e.state.UpsertEntry(ctx, *prev)
+					return nil
+				}
+				// newLocal already exists locally! Never overwrite it with os.Rename.
+				// Upload oldLocal's edit directly by EntryID so hub merges or creates a conflict copy,
+				// then remove oldLocal and leave newLocal untouched for scanAndPushLocalLocked.
+				rev := prev.Revision
+				execBit := prev.Executable
+				uploaded, upErr := e.client.UploadFile(ctx, oldLocal, meta.PathNFC, UploadOptions{
+					EntryID:          prev.EntryID,
+					ExpectedRevision: &rev,
+					Executable:       &execBit,
+					ClientMode:       e.cfg.ClientMode,
+					OpenFile:         e.cfg.OpenFileForRead,
+				})
+				if upErr != nil {
+					if isLikelyLockError(upErr) {
+						e.recordRetryLocked(ctx, oldPath, upErr)
+						return nil
+					}
+					return upErr
+				}
+				if uploaded.PathNFC != meta.PathNFC {
+					// Conflict copy created on hub: download it to its own path so user sees it locally too.
+					if err := e.downloadAndRecordLocked(ctx, *uploaded); err != nil {
+						return err
+					}
+				}
+				// Only remove oldLocal if it wasn't modified again mid-upload.
+				if curSHA, _, err := e.hashLocalFile(oldLocal); err == nil && curSHA == localSHA {
+					_ = os.Remove(oldLocal)
+				}
 				_ = e.state.DeleteEntry(ctx, oldPath)
-				prev.PathNFC = meta.PathNFC
-				prev.PathCI = strings.ToLower(meta.PathNFC)
-				_ = e.state.UpsertEntry(ctx, *prev)
 				return nil
 			}
 		} else {
@@ -854,15 +906,22 @@ func (e *Engine) applyRemoteDeleteLocked(ctx context.Context, se SyncedEntry) er
 		return e.state.DeleteEntry(ctx, se.PathNFC)
 	}
 	// Check if local file has unsynced edits: Delete vs. Edit -> Edit wins!
-	if localSHA, _, err := e.hashLocalFile(lp); err == nil {
-		if localSHA != se.SHA256 {
-			// Preserve local edit; next local scan will resurrect it on hub.
-			return nil
+	localSHA, _, err := e.hashLocalFile(lp)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return e.state.DeleteEntry(ctx, se.PathNFC)
 		}
-		if err := os.Remove(lp); err != nil && !os.IsNotExist(err) {
-			e.recordRetryLocked(ctx, se.PathNFC, err)
-			return nil
-		}
+		// Locked/unreadable local file: preserve state tracking and retry later.
+		e.recordRetryLocked(ctx, se.PathNFC, err)
+		return nil
+	}
+	if localSHA != se.SHA256 {
+		// Preserve local edit; next local scan will resurrect it on hub.
+		return nil
+	}
+	if err := os.Remove(lp); err != nil && !os.IsNotExist(err) {
+		e.recordRetryLocked(ctx, se.PathNFC, err)
+		return nil
 	}
 	return e.state.DeleteEntry(ctx, se.PathNFC)
 }
@@ -1211,26 +1270,14 @@ func (e *Engine) scanAndPushLocalLocked(ctx context.Context) error {
 				}
 				_ = e.state.DeleteEntry(ctx, p)
 			}
-			// Propagate empty deleted directories deepest-first.
-			sort.Slice(deletedDirs, func(i, j int) bool { return len(deletedDirs[i]) > len(deletedDirs[j]) })
-			for _, p := range deletedDirs {
-				se := trackedByPath[p]
-				err := e.client.Delete(ctx, drive.DeleteRequest{EntryID: se.EntryID, Path: p})
-				if err != nil {
-					var apiErr *APIError
-					if !errors.As(err, &apiErr) || (apiErr.StatusCode != http.StatusNotFound && apiErr.StatusCode != http.StatusConflict) {
-						return err
-					}
-				}
-				_ = e.state.DeleteEntry(ctx, p)
+			// Propagate empty deleted directories deepest-first without wiping concurrent remote children.
+			if err := e.propagateDeletedDirsLocked(ctx, deletedDirs, trackedByPath); err != nil {
+				return err
 			}
 		}
 	} else if len(deletedDirs) > 0 {
-		sort.Slice(deletedDirs, func(i, j int) bool { return len(deletedDirs[i]) > len(deletedDirs[j]) })
-		for _, p := range deletedDirs {
-			se := trackedByPath[p]
-			_ = e.client.Delete(ctx, drive.DeleteRequest{EntryID: se.EntryID, Path: p})
-			_ = e.state.DeleteEntry(ctx, p)
+		if err := e.propagateDeletedDirsLocked(ctx, deletedDirs, trackedByPath); err != nil {
+			return err
 		}
 	}
 
@@ -1344,25 +1391,35 @@ func (e *Engine) scanAndPushLocalLocked(ctx context.Context) error {
 
 		if meta.PathNFC != item.pathNFC {
 			// Hub created a conflict copy!
-			// Download the conflict copy to its new path AND download the canonical hub head to item.pathNFC.
+			// Download the conflict copy to its new path AND download the canonical hub head to item.pathNFC
+			// ONLY if item.fullPath was not edited again while upload was in flight.
 			if err := e.downloadAndRecordLocked(ctx, *meta); err != nil {
 				return err
 			}
+			curSHA, _, curErr := e.hashLocalFile(item.fullPath)
+			stillMatchesUploaded := curErr == nil && curSHA == localSHA
 			if isCollision {
-				// Remove the local case-colliding duplicate now that it's safely uploaded as a conflict copy.
-				_ = os.Remove(item.fullPath)
-			} else if headMeta, herr := e.client.GetMeta(ctx, item.pathNFC, ""); herr == nil {
-				if err := e.downloadAndRecordLocked(ctx, *headMeta); err != nil {
-					return err
+				if stillMatchesUploaded {
+					// Remove the local case-colliding duplicate now that it's safely uploaded as a conflict copy.
+					_ = os.Remove(item.fullPath)
+				}
+			} else if stillMatchesUploaded {
+				if headMeta, herr := e.client.GetMeta(ctx, item.pathNFC, ""); herr == nil {
+					if err := e.downloadAndRecordLocked(ctx, *headMeta); err != nil {
+						return err
+					}
 				}
 			}
 			continue
 		}
 
 		if meta.SHA256 != localSHA {
-			// Hub performed a 3-way auto-merge! Download the merged result atomically.
-			if err := e.downloadAndRecordLocked(ctx, *meta); err != nil {
-				return err
+			// Hub performed a 3-way auto-merge! Download the merged result atomically
+			// ONLY if item.fullPath was not edited again while upload was in flight.
+			if curSHA, _, curErr := e.hashLocalFile(item.fullPath); curErr == nil && curSHA == localSHA {
+				if err := e.downloadAndRecordLocked(ctx, *meta); err != nil {
+					return err
+				}
 			}
 			continue
 		}
@@ -1381,6 +1438,39 @@ func (e *Engine) scanAndPushLocalLocked(ctx context.Context) error {
 		})
 	}
 
+	return nil
+}
+
+// propagateDeletedDirsLocked deletes locally-removed directories deepest-first ONLY when they are
+// empty on the hub. If another device or agent concurrently created/edited a child inside the folder,
+// the folder is kept alive and a full rescan is scheduled so remote children are never silently wiped.
+func (e *Engine) propagateDeletedDirsLocked(ctx context.Context, deletedDirs []string, trackedByPath map[string]SyncedEntry) error {
+	sort.Slice(deletedDirs, func(i, j int) bool { return len(deletedDirs[i]) > len(deletedDirs[j]) })
+	for _, p := range deletedDirs {
+		se := trackedByPath[p]
+		children, err := e.client.ListEntries(ctx, p)
+		if err != nil {
+			var apiErr *APIError
+			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+				_ = e.state.DeleteEntry(ctx, p)
+				continue
+			}
+			return err
+		}
+		if len(children) > 0 {
+			// Concurrent remote child exists: keep folder alive and pull children on next rescan.
+			_ = e.state.SetMeta(ctx, "needs_full_rescan", "1")
+			continue
+		}
+		err = e.client.Delete(ctx, drive.DeleteRequest{EntryID: se.EntryID, Path: p})
+		if err != nil {
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || (apiErr.StatusCode != http.StatusNotFound && apiErr.StatusCode != http.StatusConflict) {
+				return err
+			}
+		}
+		_ = e.state.DeleteEntry(ctx, p)
+	}
 	return nil
 }
 
