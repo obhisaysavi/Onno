@@ -12,13 +12,16 @@ import {
   uploadFileChunked,
   User,
 } from './api/client';
-import { AppShell } from './components/AppShell';
+import { AppShell, NavSection } from './components/AppShell';
 import { AuthMode, AuthScreens } from './components/AuthScreens';
 import { CreateKind, CreateModal } from './components/CreateModal';
+import { DevicesAgentsView } from './components/DevicesAgentsView';
 import { FilePreview } from './components/FilePreview';
 import { FilesBrowser } from './components/FilesBrowser';
 import { HistoryView } from './components/HistoryView';
-import { NavSection, SectionStub } from './components/SectionStub';
+import { IgnoredView } from './components/IgnoredView';
+import { SettingsView } from './components/SettingsView';
+import { TokensView } from './components/TokensView';
 import { TrashView } from './components/TrashView';
 import { UploadJob, UploadTray } from './components/UploadTray';
 import { useTheme } from './hooks/useTheme';
@@ -633,12 +636,18 @@ export function App() {
               setWorkspaceNotice(`Restored ${restored.path_nfc} from Trash.`);
             }}
           />
+        ) : activeSection === 'devices' ? (
+          <DevicesAgentsView />
+        ) : activeSection === 'ignored' ? (
+          <IgnoredView />
+        ) : activeSection === 'tokens' ? (
+          <TokensView currentUser={user} />
         ) : (
-          <SectionStub
-            section={activeSection}
+          <SettingsView
+            user={user}
+            health={health}
             themePreference={preference}
             onChangeTheme={setPreference}
-            hubVersion={health?.version}
             onBackToFiles={() => setActiveSection('files')}
           />
         )}

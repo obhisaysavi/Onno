@@ -1,4 +1,4 @@
-import { ReactNode, RefObject, useState } from 'react';
+import { ReactNode, RefObject, useEffect, useState } from 'react';
 import {
   Clock,
   EyeOff,
@@ -20,8 +20,16 @@ import {
 import { SyncConnectionState, User } from '../api/client';
 import { ResolvedTheme } from '../hooks/useTheme';
 import { BrandLogo } from './BrandLogo';
-import { NavSection } from './SectionStub';
 import { StatusChip } from './StatusChip';
+
+export type NavSection =
+  | 'files'
+  | 'history'
+  | 'trash'
+  | 'ignored'
+  | 'devices'
+  | 'tokens'
+  | 'settings';
 
 interface AppShellProps {
   activeSection: NavSection;
@@ -64,6 +72,15 @@ export function AppShell({
 }: AppShellProps) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [moreOpen]);
 
   const displayName = (() => {
     try {
