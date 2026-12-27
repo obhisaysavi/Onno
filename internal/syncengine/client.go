@@ -384,8 +384,25 @@ func (c *HubClient) SetSyncFolders(ctx context.Context, folders []string) ([]str
 	return res.Folders, nil
 }
 
+// ReportIgnored reports this device's current ignored/skipped local paths and client mode to the hub.
+func (c *HubClient) ReportIgnored(ctx context.Context, clientMode string, items []IgnoredEntry) error {
+	if c.tokenID == "" {
+		return nil
+	}
+	return c.doJSON(ctx, http.MethodPut, fmt.Sprintf("/api/v1/devices/%s/ignored", url.PathEscape(c.tokenID)), map[string]any{
+		"client_mode": clientMode,
+		"ignored":     items,
+	}, nil)
+}
+
 // DownloadStream opens a streaming reader for a remote file (used by onno mount / ReadFile).
 func (c *HubClient) DownloadStream(ctx context.Context, remotePath, entryID string, revNum int) (io.ReadCloser, string, error) {
+	return c.DownloadStreamRange(ctx, remotePath, entryID, revNum, 0)
+}
+
+// DownloadStreamRange opens a streaming reader for a remote file starting at byte offset (0 = start).
+// Uses HTTP Range requests when offset > 0 so multi-gigabyte mounted reads stream in O(1) RAM.
+func (c *HubClient) DownloadStreamRange(ctx context.Context, remotePath, entryID string, revNum int, offset int64) (io.ReadCloser, string, error) {
 	q := url.Values{}
 	if remotePath != "" {
 		q.Set("path", remotePath)
@@ -403,11 +420,14 @@ func (c *HubClient) DownloadStream(ctx context.Context, remotePath, entryID stri
 	if c.bearerToken != "" {
 		req.Header.Set("Authorization", "Bearer "+c.bearerToken)
 	}
+	if offset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, "", err
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		_ = resp.Body.Close()
 		return nil, "", parseAPIError(resp.StatusCode, body)

@@ -3,19 +3,31 @@
 > **First file every new agent must read.** Update this file whenever you claim a ticket, record a decision, hit a blocker, or finish verification. Follow all rules in [AGENTS.md](AGENTS.md).
 
 ## Current Status
-- **Phase**: **ALL 13/13 TICKETS (`T-01`–`T-13`) COMPLETE & INDEPENDENTLY SIGNED OFF (`PASS`).**
-- **Next Action**: Confirm merge of `feat/t13-acceptance-scale-signoff` into `main` and push to `origin` (`https://github.com/avirooppal/Onno.git`). Nothing has been published.
-- **Active Blockers**: Awaiting user approval to merge final branch `feat/t13-acceptance-scale-signoff` into `main` (and optional release publish decision).
+- **Phase**: All 6 post-audit remediation items committed (one commit per item) on `feat/zero-loss-and-device-onboarding` (NOT merged to `main`, NOT published); ready for final fresh acceptance-criterion audit.
+- **Next Action**: Fresh independent agent audit of every acceptance criterion (`T-01`–`T-13` + Items 1–6) as `REAL`, `STUB`, or `UNVERIFIED`, then report back to user. Do NOT merge to `main` or publish.
+- **Active Blockers**: None.
 - **Unverified Platforms/Targets** (full list in `spec/readiness-report.md`):
-  - Constrained 2 vCPU / 2 GB RAM Linux cgroup container (`UNVERIFIED` locally: Docker Desktop daemon not running; 100k-file scale envelope verified on host at `p95=35.2ms`–`64.2ms`).
-  - Local Windows `go test -race` (`UNVERIFIED` locally: no `gcc` on host; enabled in `.github/workflows/ci.yml` matrix).
-  - Linux FUSE3 live kernel mount (`UNVERIFIED`: WSL2 `/dev/fuse` + `fusermount3 3.10.5` probed available; live mount not executed on host).
-  - macOS loopback NFSv3 live mount & macOS Gatekeeper live prompt (`UNVERIFIED`: no macOS runner on host).
-  - Windows WinFsp `amd64` live mount (`UNVERIFIED`: `CGO_ENABLED=0` DLL loader compiles; WinFsp runtime DLL not installed on host).
-  - Windows WinFsp `arm64` live mount & runtime (`UNVERIFIED`: no Windows `arm64` runner on host).
-  - External Garage/SeaweedFS live S3 server (`UNVERIFIED` locally: Docker Desktop daemon not running; S3 SigV4 proxy + LRU cache + corruption detection verified against in-process SigV4 S3 server).
-  - Live multi-arch Docker container build/run & live OS reboot service activation (`UNVERIFIED` locally: Docker Desktop daemon not running; generated unit/plist/XML files & `Msxml2.DOMDocument.6.0` verified in `t.TempDir()`).
-  - Physical cross-OS LAN machines & physical iOS Safari / Android Chrome devices (`UNVERIFIED` locally: verified via loopback LAN sync `126–316ms` and Playwright `390×844` emulation).
+  - **GitHub Actions CI remote status (`.github/workflows/ci.yml`)** (`UNVERIFIED`: aligned `go-version: "1.24.2"` in `6c5d47a` and pushed `feat/zero-loss-and-device-onboarding` at `a8477c1` to `origin`, but repo is private and `gh` CLI is not installed locally, so remote GitHub Actions run logs could not be fetched).
+  - **`go test -race` (Linux Docker `golang:1.24`)**: **VERIFIED (`PASS` on all 11 `internal/*` packages + `tests/e2e` + all Go tests in `cmd/onno`)** — ran `docker run --rm golang:1.24 go test -race -p 1 -count=1 ./cmd/... ./internal/... ./web ./tests/...`; zero data races detected (only `TestOpenAPIContractValidBase` failed inside bare `golang:1.24` due to missing `node`; `node scripts/check-openapi.mjs` passed locally 43/43 routes). Windows `-race` remains `UNVERIFIED` (no `gcc`/CGO on Windows host).
+  - Constrained 2 vCPU / 2 GB RAM Linux cgroup container (`UNVERIFIED`: 100k-file scale envelope verified on host at `p95=35.2ms`–`64.2ms`).
+  - **Real OS kernel virtual mounts (`onno mount`)**:
+    - Windows WinFsp (`amd64`): **VERIFIED (`PASS`)** — real `CGO_ENABLED=0` `github.com/winfsp/cgofuse v1.6.0` (MIT + WinFsp FLOSS exception) bridge mounted live drive letter `O:\` with WinFsp `2.2.26323`: PowerShell CRUD, Explorer `Shell.Application CopyHere` + `robocopy`, real `vim.exe` + in-place + atomic `Move-Item -Force`, offline/reconnect, AND real **10 GiB** (`10,737,418,240` bytes) streaming write (`3m37.6s`) + readback (`45.9s`, exact SHA-256, **`OS PeakWorkingSetSize = 147.50 MiB <= 256 MiB`** via `psapi.dll GetProcessMemoryInfo`, commit `a8477c1`).
+    - Linux FUSE3 (`amd64`): **VERIFIED (`PASS`)** — real `CGO_ENABLED=0` `github.com/hanwen/go-fuse/v2 v2.7.2` (BSD-3-Clause) `/dev/fuse` + `fusermount3` live mount tested inside WSL2 `Ubuntu-22.04` (`TestLinuxFUSE3LiveMountOperations`, `0.91s` PASS: read, mkdir, write, `cp`, `cat`, `ls`, rename, delete, offline uncached read returning `syscall.EIO`, cached offline read, offline write + reconnect flush).
+    - macOS loopback NFSv3 (`arm64`/`amd64`): **IMPLEMENTED (O(1) RANGE STREAMING PROVEN), LIVE MOUNT `UNVERIFIED`** (`github.com/willscott/go-nfs v0.0.4` Apache-2.0 + `/sbin/mount_nfs`, `onnoBillyFS` streams `O_RDONLY` by range with zero temp-file staging — `TestNFSBillyStreamingReadBoundedMemory` streamed 300 MiB at **`119.71 MiB <= 256 MiB` peak OS RSS**, cross-compiled cleanly for `darwin/arm64` with `0` lint issues; queued in CI `macos-nfs-mount` job, remains `UNVERIFIED` until real macOS / CI runner passes).
+    - Windows `arm64` & Linux `arm64`: `CGO_ENABLED=0` cross-build verified; runtime `UNVERIFIED` (no `arm64` host).
+  - **Live Docker container (`Dockerfile`)**: **VERIFIED (`PASS`)** — commit `2516c64` defaults to self-signed TLS on `:8443` with loopback-only `--insecure` healthcheck; verified live via WSL2 Docker `29.6.1` (`docker build` + `docker run` + `docker exec ... healthcheck --insecure` -> `ok` + `curl -sk https://127.0.0.1:18443/api/v1/health` -> `tls_mode=self-signed`).
+  - macOS Gatekeeper live prompt & live OS reboot service activation (`UNVERIFIED` locally).
+  - External Garage/SeaweedFS live S3 server (`UNVERIFIED` locally; verified against in-process SigV4 S3 server).
+  - Physical cross-OS LAN machines & physical iOS Safari / Android Chrome devices (`UNVERIFIED` locally; verified via loopback LAN sync `126–316ms` and Playwright `390×844` emulation).
+
+## Post-Audit Remediation Commits (`feat/zero-loss-and-device-onboarding`, NOT merged to `main`)
+1. `6c5d47a` — **Item 1 (CI)**: Aligned `.github/workflows/ci.yml` to `go-version: "1.24.2"`, WinFsp headers on Windows, `-race` on all packages; pushed branch.
+2. `2516c64` — **Item 2 (P0 Dockerfile)**: Self-signed TLS default on `:8443`, loopback-restricted `--insecure` healthcheck, reverse-proxy docs in `docs/install.md`; proven live via `docker build` + `docker run`.
+3. `de3f59d` — **Item 3 (P1 Keychain & OpenAPI)**: Native OS keychain (`internal/keychain`: Win32 `advapi32.dll`, macOS `security`, Linux `secret-tool`, `0600` fallback) wired into `syncengine` & `mcp/stdio`, proven on Windows Credential Manager; real OpenAPI 3.1 validator `scripts/check-openapi.mjs` (43/43 routes, 74 `$ref`s).
+4. `172d40c` — **Item 4 (P2 Auto-TLS, Fonts & Real UI State)**: Wired `acmeMgr.HTTPHandler(nil)` for HTTP-01, self-hosted SIL OFL 1.1 `.woff2` fonts in `web/public/fonts/`, real device activity (`last_seen_at`/`online`/`client_mode`) and `/api/v1/ignored` reporting in `DevicesAgentsView`, `FilesBrowser`, `IgnoredView`; 6/6 Playwright E2E + axe WCAG AA PASS, screenshots verified against `spec/06-ui-design.md`.
+5. `129329e` — **Item 5 (Linux FUSE3 & macOS NFSv3 Mounts)**: Pure-Go `CGO_ENABLED=0` Linux FUSE3 (`go-fuse/v2`, proven live on WSL2 `Ubuntu-22.04` `/dev/fuse` + `fusermount3`, `0.98s` PASS) and macOS loopback NFSv3 (`go-nfs` + `/sbin/mount_nfs`, cross-compiled `darwin/arm64`, live mount `UNVERIFIED`).
+6. `a8477c1` — **Item 6 (10 GiB WinFsp Peak OS RSS)**: Added `psapi.dll GetProcessMemoryInfo` (`PeakWorkingSetSize`) sampler & hard `<= 256 MiB` assertion to `TestWinFspLive10GBStreamingThroughDriveLetter`; measured **`147.50 MiB <= 256 MiB`** (`PASS`, `265.49s`).
+7. **Post-Audit Follow-Up Fixes**: (a) Linux FUSE3 offline uncached read returns `syscall.EIO` (verified live in WSL2 `Ubuntu-22.04`, `0.91s` PASS), (b) fixed real product bug in `internal/drive/indexer.go` (`SearchIndexer.Close()` now signals `stopCh` and waits for any in-flight SQLite query to finish synchronously before canceling `ctx`, eliminating Windows `onno.db` teardown locks: `10/10` PASS on `TestConflictMatrixAllRows` and `TestAll11ToolsOverStreamableHTTP`), (c) refactored macOS `onnoBillyFS` to stream `O_RDONLY` reads by range (`TestNFSBillyStreamingReadBoundedMemory`: 300 MiB streamed with 0 temp files and **`119.71 MiB <= 256 MiB`** peak OS RSS), (d) synced `docs/install.md`, `spec/readiness-report.md`, `state.md`, added `./tests/...` to CI `golangci-lint`, and added dedicated `macos-nfs-mount` CI job (`timeout-minutes: 5`).
 
 ## Approved Decisions
 | Date | Decision | Reference |

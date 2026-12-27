@@ -133,6 +133,7 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 				})
 				return
 			}
+			s.recordDeviceSeen(principal, "")
 		} else if c, cErr := r.Cookie(sessionCookieName); cErr == nil && c.Value != "" {
 			principal, err = s.auth.AuthenticateSession(r.Context(), c.Value)
 			if err != nil {

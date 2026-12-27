@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/onno-drive/onno/internal/keychain"
 )
 
 // ErrTLSPinMismatch is returned when the hub's TLS public-key SHA-256 fingerprint does not match the configured pin.
@@ -28,9 +30,16 @@ type KeychainStore interface {
 	Delete(key string) error
 }
 
-// DefaultKeychain can be overridden by OS-specific keychain implementations or tests.
-// When nil, tokens are persisted inside the 0600 config file.
-var DefaultKeychain KeychainStore
+// DefaultKeychain uses the host OS keychain (Windows Credential Manager, macOS Keychain,
+// Linux Secret Service) and automatically falls back to the 0600 config file on headless hosts.
+// Tests or callers can override DefaultKeychain with a custom KeychainStore.
+var DefaultKeychain KeychainStore = defaultKeychainAdapter{}
+
+type defaultKeychainAdapter struct{}
+
+func (defaultKeychainAdapter) Get(key string) (string, error) { return keychain.Default().Get(key) }
+func (defaultKeychainAdapter) Set(key, secret string) error   { return keychain.Default().Set(key, secret) }
+func (defaultKeychainAdapter) Delete(key string) error        { return keychain.Default().Delete(key) }
 
 // Config holds persisted client connection settings for onno sync / onno mount / onno mcp.
 type Config struct {

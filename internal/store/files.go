@@ -1348,6 +1348,14 @@ func (s *Store) MoveEntry(ctx context.Context, entryID string, expectedRev *int,
 
 // SoftDeleteEntry marks a live entry (and any live descendants if it is a directory) as deleted.
 func (s *Store) SoftDeleteEntry(ctx context.Context, entryID string, expectedRev *int) (*EntryWithRevision, error) {
+	return s.SoftDeleteEntryIfEmpty(ctx, entryID, expectedRev, false)
+}
+
+// SoftDeleteEntryIfEmpty marks a live entry as deleted inside a single write transaction.
+// When ifEmpty is true and the entry is a directory, it atomically verifies inside the same
+// SQLite write transaction that the directory has zero live descendants, returning RevisionConflictError
+// if any concurrent child exists.
+func (s *Store) SoftDeleteEntryIfEmpty(ctx context.Context, entryID string, expectedRev *int, ifEmpty bool) (*EntryWithRevision, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -1378,6 +1386,23 @@ func (s *Store) SoftDeleteEntry(ctx context.Context, entryID string, expectedRev
 				CurrentEntry:    entry,
 				CurrentRevision: rev,
 				Reason:          fmt.Sprintf("expected revision %d, but current revision is %d", *expectedRev, cur),
+			}
+		}
+	}
+
+	if entry.IsDir && ifEmpty {
+		prefixCI := entry.PathCI + "/"
+		likePattern := escapeLike(prefixCI) + "%"
+		var liveChildCount int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM entries
+			WHERE deleted_at IS NULL AND path_ci LIKE ? ESCAPE '\'`, likePattern).Scan(&liveChildCount); err != nil {
+			return nil, err
+		}
+		if liveChildCount > 0 {
+			return nil, &RevisionConflictError{
+				CurrentEntry: entry,
+				Reason:       fmt.Sprintf("directory %q is not empty (%d live descendant(s))", entry.PathNFC, liveChildCount),
 			}
 		}
 	}

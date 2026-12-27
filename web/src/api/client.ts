@@ -9,6 +9,9 @@ export interface HealthResponse {
   setup_required: boolean;
   tls_mode: string;
   insecure_http_warning: boolean;
+  tls_fingerprint_sha256?: string;
+  listen_is_loopback?: boolean;
+  lan_urls?: string[];
 }
 
 export interface User {
@@ -41,6 +44,17 @@ export interface TokenRecord {
   expires_at?: string;
   revoked_at?: string;
   created_at: string;
+  last_seen_at?: string;
+  client_mode?: 'sync' | 'mount' | string;
+  online?: boolean;
+}
+
+export interface ReportedIgnoredItem {
+  device_id: string;
+  device_name: string;
+  path: string;
+  rule: string;
+  reason: string;
 }
 
 export interface CreateTokenRequest {
@@ -72,6 +86,10 @@ export interface ConnectCodeRecord {
 export interface CreateConnectCodeResponse {
   connect_code: ConnectCodeRecord;
   code: string;
+  tls_mode?: string;
+  tls_fingerprint_sha256?: string;
+  listen_is_loopback?: boolean;
+  lan_urls?: string[];
 }
 
 export interface HubSettings {
@@ -442,6 +460,8 @@ export const api = {
     requestJSON<EntryMeta>(`/api/v1/conflicts/${encodeURIComponent(entryId)}/resolve`, {
       method: 'POST',
     }),
+
+  listIgnored: () => requestJSON<{ items: ReportedIgnoredItem[] }>('/api/v1/ignored'),
 
   getFileMeta: (opts: { path?: string; entryId?: string }) => {
     const qs = buildFileQuery(opts);

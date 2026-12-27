@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/onno-drive/onno/internal/auth"
@@ -25,6 +26,7 @@ import (
 type ServerConfig struct {
 	Version           string
 	ListenAddr        string
+	ACMEHTTPAddr      string
 	DataDir           string
 	Domain            string
 	BehindProxy       bool
@@ -48,8 +50,29 @@ type Server struct {
 	trustedProxies []netip.Prefix
 	behindProxy    bool
 	tlsMode        TLSMode
+	tlsMu          sync.RWMutex
+	tlsFingerprint string
+	tlsCert        *tls.Certificate
+	activityMu     sync.RWMutex
+	deviceActivity map[string]*deviceActivityRecord
 	logger         *slog.Logger
 	handler        http.Handler
+}
+
+// DeviceIgnoredItem represents a single local ignored/skipped path reported by a connected sync device.
+type DeviceIgnoredItem struct {
+	Path   string `json:"path"`
+	Rule   string `json:"rule"`
+	Reason string `json:"reason"`
+}
+
+type deviceActivityRecord struct {
+	TokenID    string
+	UserID     string
+	DeviceName string
+	ClientMode string
+	LastSeenAt time.Time
+	Ignored    []DeviceIgnoredItem
 }
 
 // NewServer constructs a configured Server ready to serve requests or be tested via httptest.
@@ -122,6 +145,7 @@ func NewServer(st *store.Store, authSvc *auth.Service, cfg ServerConfig) (*Serve
 		trustedProxies: trusted,
 		behindProxy:    cfg.BehindProxy,
 		tlsMode:        mode,
+		deviceActivity: make(map[string]*deviceActivityRecord),
 		logger:         cfg.Logger,
 	}
 	s.mcpHandler = mcp.NewHandler(authSvc, drv, mcp.HandlerOptions{
@@ -132,8 +156,27 @@ func NewServer(st *store.Store, authSvc *auth.Service, cfg ServerConfig) (*Serve
 	})
 	authSvc.OnTokenRevoked(s.mcpHandler.RevokeToken)
 	authSvc.OnUserDisabled(s.mcpHandler.RevokeUser)
+	if mode == TLSModeSelfSigned && cfg.DataDir != "" {
+		certDir := filepath.Join(cfg.DataDir, "certs")
+		if tlsCert, fp, certErr := EnsureSelfSignedCert(certDir, cfg.Clock); certErr == nil {
+			s.tlsCert = &tlsCert
+			s.tlsFingerprint = fp
+		}
+	}
 	s.handler = s.buildHandler()
 	return s, nil
+}
+
+// TLSFingerprintSHA256 returns the hub's self-signed SPKI public-key SHA-256 fingerprint (empty unless self-signed TLS).
+func (s *Server) TLSFingerprintSHA256() string {
+	s.tlsMu.RLock()
+	defer s.tlsMu.RUnlock()
+	return s.tlsFingerprint
+}
+
+// LANURLs returns reachable non-loopback hub URLs for pairing second devices (empty if listening strictly on loopback).
+func (s *Server) LANURLs() []string {
+	return AdvertisedLANURLs(s.cfg.ListenAddr, s.tlsMode, s.cfg.Domain)
 }
 
 // Handler returns the root http.Handler (useful for httptest).
@@ -172,6 +215,8 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/tokens/{id}", s.requireSession(s.handleRevokeToken))
 	mux.HandleFunc("GET /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleGetDeviceSyncFolders))
 	mux.HandleFunc("PUT /api/v1/devices/{id}/sync-folders", s.requireAuth(s.handleSetDeviceSyncFolders))
+	mux.HandleFunc("PUT /api/v1/devices/{id}/ignored", s.requireAuth(s.handleSetDeviceIgnored))
+	mux.HandleFunc("GET /api/v1/ignored", s.requireAuth(s.handleListIgnored))
 
 	// Files, Folders & Chunked Uploads
 	mux.HandleFunc("GET /api/v1/entries", s.requireAuth(s.handleListEntries))
@@ -250,32 +295,73 @@ func (s *Server) Run(ctx context.Context) error {
 
 	errCh := make(chan error, 1)
 
+	var acmeHTTPServer *http.Server
+
 	switch s.tlsMode {
 	case TLSModeAuto:
 		acmeDir := filepath.Join(s.cfg.DataDir, "certs", "acme")
-		tlsCfg, _, err := BuildAutoTLSConfig(s.cfg.Domain, acmeDir)
+		tlsCfg, acmeMgr, err := BuildAutoTLSConfig(s.cfg.Domain, acmeDir)
 		if err != nil {
 			return err
 		}
 		httpSrv.TLSConfig = tlsCfg
+		acmeAddr := strings.TrimSpace(s.cfg.ACMEHTTPAddr)
+		if acmeAddr == "" {
+			acmeAddr = ":80"
+		}
+		if acmeAddr != "off" {
+			acmeHTTPServer = &http.Server{
+				Addr:              acmeAddr,
+				Handler:           acmeMgr.HTTPHandler(nil),
+				ReadHeaderTimeout: 15 * time.Second,
+			}
+			s.logger.Info("starting ACME HTTP-01 challenge & HTTPS redirect listener", "addr", acmeAddr, "domain", s.cfg.Domain)
+			go func() {
+				if err := acmeHTTPServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					s.logger.Warn("ACME HTTP-01 listener exited", "addr", acmeAddr, "err", err)
+				}
+			}()
+		}
 		s.logger.Info("starting hub with auto-TLS", "addr", s.cfg.ListenAddr, "domain", s.cfg.Domain)
 		go func() {
 			errCh <- httpSrv.ListenAndServeTLS("", "")
 		}()
 	case TLSModeSelfSigned:
-		certDir := filepath.Join(s.cfg.DataDir, "certs")
-		tlsCert, fp, err := EnsureSelfSignedCert(certDir, s.cfg.Clock)
-		if err != nil {
-			return err
+		var (
+			tlsCert tls.Certificate
+			fp      string
+			err     error
+		)
+		s.tlsMu.RLock()
+		if s.tlsCert != nil && s.tlsFingerprint != "" {
+			tlsCert = *s.tlsCert
+			fp = s.tlsFingerprint
+		}
+		s.tlsMu.RUnlock()
+		if fp == "" {
+			certDir := filepath.Join(s.cfg.DataDir, "certs")
+			tlsCert, fp, err = EnsureSelfSignedCert(certDir, s.cfg.Clock)
+			if err != nil {
+				return err
+			}
+			s.tlsMu.Lock()
+			s.tlsCert = &tlsCert
+			s.tlsFingerprint = fp
+			s.tlsMu.Unlock()
 		}
 		httpSrv.TLSConfig = &tls.Config{
 			MinVersion:   tls.VersionTLS12,
 			Certificates: []tls.Certificate{tlsCert},
 		}
+		lanURLs := s.LANURLs()
 		s.logger.Info("starting hub with self-signed TLS (browsers/phones will show a certificate warning; use --domain or Tailscale for trusted HTTPS)",
 			"addr", s.cfg.ListenAddr,
 			"pubkey_sha256", fp,
+			"lan_urls", strings.Join(lanURLs, ", "),
 		)
+		if IsLoopbackListenAddr(s.cfg.ListenAddr) {
+			s.logger.Info("hub is bound to loopback only; restart with --listen 0.0.0.0:8443 to connect a second device on your LAN")
+		}
 		go func() {
 			errCh <- httpSrv.ListenAndServeTLS("", "")
 		}()
@@ -300,8 +386,14 @@ func (s *Server) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if acmeHTTPServer != nil {
+			_ = acmeHTTPServer.Shutdown(shutdownCtx)
+		}
 		return httpSrv.Shutdown(shutdownCtx)
 	case err := <-errCh:
+		if acmeHTTPServer != nil {
+			_ = acmeHTTPServer.Close()
+		}
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}

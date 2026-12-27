@@ -131,6 +131,7 @@ type DeleteRequest struct {
 	Path              string `json:"path,omitempty"`
 	ExpectedRevision  *int   `json:"expected_revision,omitempty"`
 	ForceConflictCopy bool   `json:"force_conflict_copy,omitempty"`
+	IfEmpty           bool   `json:"if_empty,omitempty"`
 }
 
 // OpenedContent pairs a streaming reader with file metadata.
@@ -1135,7 +1136,7 @@ func (s *Service) Delete(ctx context.Context, p *auth.Principal, req DeleteReque
 	if err := s.auth.AuthorizePath(ctx, p, ewr.Entry.PathNFC, store.ModeWrite, ip); err != nil {
 		return nil, err
 	}
-	deleted, err := s.store.SoftDeleteEntry(ctx, ewr.Entry.ID, req.ExpectedRevision)
+	deleted, err := s.store.SoftDeleteEntryIfEmpty(ctx, ewr.Entry.ID, req.ExpectedRevision, req.IfEmpty)
 	if err != nil {
 		return nil, translateStoreErr(err)
 	}

@@ -34,13 +34,30 @@ Or download `scripts/install.ps1` and run:
 docker build -t onno:local .
 docker run -d \
   --name onno-hub \
-  -p 8080:8080 \
+  -p 8443:8443 \
   -v onno-data:/data \
   onno:local
 ```
-- The container serves the Hub HTTP API, MCP Streamable HTTP (`/mcp`), and embedded Web UI on port `8080` (`--behind-proxy`).
-- Built-in `HEALTHCHECK` probes `http://127.0.0.1:8080/api/v1/health` via `onno healthcheck`.
-- On first launch, check container logs (`docker logs onno-hub`) for the one-time initial setup code.
+- By default, the container serves the Hub HTTPS API, MCP Streamable HTTP (`/mcp`), and embedded Web UI on port `8443` with **self-signed TLS** (persisting its ECDSA key in `/data/certs/hub.key` so client SPKI pins survive restarts).
+- Built-in `HEALTHCHECK` probes `https://127.0.0.1:8443/api/v1/health` via `onno healthcheck --insecure` (loopback-only).
+- On first launch, check container logs (`docker logs onno-hub`) for the one-time initial setup code and TLS SPKI fingerprint.
+
+#### Running Docker Behind a Reverse Proxy (Caddy / Nginx / Traefik)
+If a TLS-terminating reverse proxy runs in front of Onno on a private Docker network (do **not** publish port `8080` publicly to `0.0.0.0`):
+```sh
+docker run -d \
+  --name onno-hub \
+  --network proxy-net \
+  -p 127.0.0.1:8080:8080 \
+  -v onno-data:/data \
+  onno:local \
+  hub --listen 0.0.0.0:8080 --behind-proxy --allow-insecure-http \
+      --trusted-proxies 127.0.0.1/32,172.16.0.0/12 --data-dir /data
+```
+When running directly on a host (non-Docker) behind a local reverse proxy, bind strictly to loopback without `--allow-insecure-http`:
+```sh
+onno hub --listen 127.0.0.1:8080 --behind-proxy --trusted-proxies 127.0.0.1/32,::1/128
+```
 
 ---
 
@@ -134,10 +151,15 @@ onno uninstall --purge-data
 
 ---
 
-## 6. Verification Status (`UNVERIFIED` Targets)
+## 6. Verification Status (Verified vs. `UNVERIFIED` Targets)
 
-Targets that cannot be executed on a single local host are tracked explicitly in `state.md`:
-- Live OS kernel mounts (Linux FUSE3, macOS loopback NFSv3, Windows WinFsp `amd64`/`arm64`)
+Verified live on real hosts/containers (details in `state.md`):
+- Windows WinFsp (`amd64`): live `O:\` drive-letter mount (PowerShell, Explorer `Shell.Application CopyHere`, `robocopy`, `vim.exe`, offline/reconnect, 10 GiB streaming with `147.50 MiB <= 256 MiB` peak OS RSS)
+- Linux FUSE3 (`amd64`): live `/dev/fuse` + `fusermount3` mount in WSL2 `Ubuntu-22.04` (read, mkdir, write, `cp`, `cat`, `ls`, rename, delete, offline uncached `EIO`, offline write + reconnect flush)
+- Docker container (`Dockerfile`): live `docker build` + `docker run` with default self-signed TLS on `:8443` and loopback healthcheck
+
+Still `UNVERIFIED` locally (tracked explicitly in `state.md`):
+- macOS loopback NFSv3 live `/sbin/mount_nfs` execution (implemented & cross-compiled; queued in CI `macos-nfs-mount` job)
 - Live macOS Gatekeeper dialog and macOS LaunchAgent / Linux systemd live reboot tests
-- Windows `arm64` runtime execution
-- Multi-arch Docker live container execution (when local Docker daemon is unavailable)
+- Windows `arm64` and Linux `arm64` runtime execution
+- External Garage / SeaweedFS live S3 server and 2 vCPU / 2 GB Linux cgroup container benchmark

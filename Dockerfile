@@ -27,9 +27,9 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=go-builder /out/onno /usr/local/bin/onno
 COPY --from=go-builder --chown=65532:65532 /data /data
 ENV ONNO_DATA_DIR=/data
-EXPOSE 8080
+EXPOSE 8443
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["/usr/local/bin/onno", "healthcheck", "--url", "http://127.0.0.1:8080/api/v1/health"]
+  CMD ["/usr/local/bin/onno", "healthcheck", "--url", "https://127.0.0.1:8443/api/v1/health", "--insecure"]
 ENTRYPOINT ["/usr/local/bin/onno"]
-CMD ["hub", "--listen", "0.0.0.0:8080", "--behind-proxy", "--data-dir", "/data"]
+CMD ["hub", "--listen", "0.0.0.0:8443", "--data-dir", "/data"]

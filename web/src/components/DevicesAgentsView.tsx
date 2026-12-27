@@ -240,12 +240,26 @@ export function DevicesAgentsView() {
                 <th>Device</th>
                 <th>Mode</th>
                 <th>Status</th>
-                <th>Connected</th>
+                <th>Last seen</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {devices.map((dev) => (
+              {devices.map((dev) => {
+                const modeLabel =
+                  dev.client_mode === 'mount'
+                    ? 'Virtual mount'
+                    : dev.client_mode === 'sync'
+                      ? 'Sync folder'
+                      : 'Paired (not yet synced)';
+                const statusKind = dev.online ? 'synced' : 'cloud';
+                const statusLabel = dev.online
+                  ? 'Online'
+                  : dev.last_seen_at
+                    ? 'Idle'
+                    : 'Waiting for first sync';
+                const activityTs = dev.last_seen_at || dev.created_at;
+                return (
                 <tr key={dev.id}>
                   <td>
                     <div style={{ fontWeight: 600 }}>
@@ -254,13 +268,13 @@ export function DevicesAgentsView() {
                     <div className="field-hint mono-num">{formatGrantScope(dev.grants)}</div>
                   </td>
                   <td>
-                    <span className="scope-pill">Sync folder &amp; Mount</span>
+                    <span className="scope-pill">{modeLabel}</span>
                   </td>
                   <td>
-                    <StatusChip kind="synced" label="Connected" />
+                    <StatusChip kind={statusKind} label={statusLabel} />
                   </td>
-                  <td className="mono-num" title={dev.created_at}>
-                    {formatRelativeTime(dev.created_at)}
+                  <td className="mono-num" title={activityTs}>
+                    {formatRelativeTime(activityTs)}
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <div className="inline-actions" style={{ justifyContent: 'flex-end' }}>
@@ -283,7 +297,8 @@ export function DevicesAgentsView() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -469,24 +484,45 @@ export function DevicesAgentsView() {
 
 /* ---------------- Connect Device Modal (10m single-use code) ---------------- */
 
+function isLoopbackHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+}
+
+const INSTALL_CMD_UNIX =
+  'curl -fsSL https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.sh | sh';
+const INSTALL_CMD_WIN =
+  'irm https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.ps1 | iex';
+
 function ConnectDeviceModal({ onClose }: { onClose: () => void }) {
   const [deviceName, setDeviceName] = useState('Workstation');
   const [result, setResult] = useState<CreateConnectCodeResponse | null>(null);
+  const [hubUrl, setHubUrl] = useState<string>(window.location.origin);
+  const [autoStart, setAutoStart] = useState(false);
+  const [installTab, setInstallTab] = useState<'unix' | 'win'>(() =>
+    typeof navigator !== 'undefined' && /win/i.test(navigator.userAgent) ? 'win' : 'unix',
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [remainingSec, setRemainingSec] = useState(600);
 
   const generateCode = useCallback(async (name: string) => {
     setLoading(true);
     setError(null);
-    setCopied(false);
+    setCopiedKey(null);
     try {
       const res = await api.createConnectCode({
         device_name: name.trim() || 'My Device',
         grants: [{ path_prefix: '/', mode: 'write' }],
       });
       setResult(res);
+      const lanUrls = res.lan_urls ?? [];
+      if (isLoopbackHost(window.location.hostname) && lanUrls.length > 0) {
+        setHubUrl(lanUrls[0]);
+      } else {
+        setHubUrl(window.location.origin);
+      }
       const expMs = new Date(res.connect_code.expires_at).getTime();
       const secs = Number.isNaN(expMs)
         ? 600
@@ -523,9 +559,18 @@ function ConnectDeviceModal({ onClose }: { onClose: () => void }) {
 
   const mins = String(Math.floor(remainingSec / 60)).padStart(2, '0');
   const secs = String(remainingSec % 60).padStart(2, '0');
+  const pinArg =
+    result?.tls_mode === 'self-signed' && result.tls_fingerprint_sha256
+      ? ` --pin ${result.tls_fingerprint_sha256}`
+      : '';
+  const serviceArg = autoStart ? ' --install-service' : '';
   const connectCmd = result
-    ? `onno connect ${window.location.origin} --code ${result.code}`
+    ? `onno connect ${hubUrl} --code ${result.code}${pinArg}${serviceArg}`
     : '';
+  const lanChoices = result?.lan_urls ?? [];
+  const showLoopbackWarning =
+    Boolean(result?.listen_is_loopback) && isLoopbackHost(window.location.hostname);
+  const installCmd = installTab === 'win' ? INSTALL_CMD_WIN : INSTALL_CMD_UNIX;
 
   return (
     <div
@@ -553,8 +598,23 @@ function ConnectDeviceModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <p className="banner-text" style={{ marginBottom: 14 }}>
-          Run this one-time command on your Windows, macOS, or Linux machine. The code expires in 10 minutes and exchanges securely for a device token stored in your OS keychain.
+          Pair a Windows, macOS, or Linux machine in three quick steps. The single-use code expires in 10 minutes and exchanges for a device token stored locally.
         </p>
+
+        {showLoopbackWarning && (
+          <div className="banner banner-warn" role="status" style={{ marginBottom: 14 }}>
+            <div className="banner-body">
+              <ShieldAlert size={18} strokeWidth={1.85} aria-hidden="true" />
+              <div>
+                <span className="banner-title">Hub is listening on this machine only (loopback)</span>
+                <p className="banner-text">
+                  A second device cannot reach <code className="doc-inline-code">127.0.0.1</code>. Restart the hub with{' '}
+                  <code className="doc-inline-code">onno hub --listen 0.0.0.0:8443</code> so it advertises your LAN address automatically.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         <form
           className="auth-form"
@@ -585,6 +645,29 @@ function ConnectDeviceModal({ onClose }: { onClose: () => void }) {
           </div>
         </form>
 
+        {lanChoices.length > 1 && (
+          <div className="field" style={{ marginTop: 12 }}>
+            <label className="field-label" htmlFor="connect-hub-url">
+              Hub address for second device
+            </label>
+            <select
+              id="connect-hub-url"
+              className="input input-mono"
+              value={hubUrl}
+              onChange={(e) => setHubUrl(e.target.value)}
+            >
+              {lanChoices.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+              {!lanChoices.includes(window.location.origin) && (
+                <option value={window.location.origin}>{window.location.origin} (current browser URL)</option>
+              )}
+            </select>
+          </div>
+        )}
+
         {error && (
           <div className="banner banner-error" role="alert" style={{ marginTop: 14 }}>
             <div className="banner-body">
@@ -592,6 +675,65 @@ function ConnectDeviceModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
         )}
+
+        <div style={{ marginTop: 14 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              marginBottom: 8,
+              flexWrap: 'wrap',
+            }}
+          >
+            <span className="field-label">1. Install Onno on your second device (if not installed)</span>
+            <div className="segmented" role="tablist" aria-label="Installer OS">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={installTab === 'unix'}
+                className={installTab === 'unix' ? 'active' : ''}
+                onClick={() => setInstallTab('unix')}
+              >
+                macOS / Linux
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={installTab === 'win'}
+                className={installTab === 'win' ? 'active' : ''}
+                onClick={() => setInstallTab('win')}
+              >
+                Windows PowerShell
+              </button>
+            </div>
+          </div>
+          <div className="code-copy-box">
+            <pre className="code-copy-pre">{installCmd}</pre>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                void copyText(installCmd).then((ok) => {
+                  if (ok) setCopiedKey('install');
+                });
+              }}
+            >
+              {copiedKey === 'install' ? (
+                <>
+                  <Check size={14} strokeWidth={1.85} aria-hidden="true" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy size={14} strokeWidth={1.85} aria-hidden="true" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
 
         {result && (
           <div style={{ marginTop: 16 }}>
@@ -602,9 +744,10 @@ function ConnectDeviceModal({ onClose }: { onClose: () => void }) {
                 justifyContent: 'space-between',
                 gap: 8,
                 marginBottom: 8,
+                flexWrap: 'wrap',
               }}
             >
-              <span className="field-label">One-time connect command</span>
+              <span className="field-label">2. Run this one-time connect command</span>
               <span className="countdown-pill" aria-live="off">
                 <Clock size={13} strokeWidth={1.85} aria-hidden="true" />
                 {remainingSec > 0 ? `Expires in ${mins}:${secs}` : 'Expired'}
@@ -620,11 +763,11 @@ function ConnectDeviceModal({ onClose }: { onClose: () => void }) {
                 className="btn btn-sm btn-primary"
                 onClick={() => {
                   void copyText(connectCmd).then((ok) => {
-                    if (ok) setCopied(true);
+                    if (ok) setCopiedKey('connect');
                   });
                 }}
               >
-                {copied ? (
+                {copiedKey === 'connect' ? (
                   <>
                     <Check size={14} strokeWidth={1.85} aria-hidden="true" />
                     <span>Copied</span>
@@ -636,6 +779,29 @@ function ConnectDeviceModal({ onClose }: { onClose: () => void }) {
                   </>
                 )}
               </button>
+            </div>
+
+            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label className="sync-folder-label" htmlFor="connect-autostart-checkbox">
+                <input
+                  id="connect-autostart-checkbox"
+                  type="checkbox"
+                  className="sync-folder-checkbox"
+                  checked={autoStart}
+                  onChange={(e) => setAutoStart(e.target.checked)}
+                />
+                <span className="field-hint" style={{ color: 'var(--ink-primary)' }}>
+                  Auto-start syncing on login (<code className="doc-inline-code">--install-service</code>)
+                </span>
+              </label>
+              <p className="field-hint">
+                3. {autoStart ? 'Sync starts automatically after connecting.' : (
+                  <>
+                    Start syncing with <code className="doc-inline-code">onno sync</code> (files sync to{' '}
+                    <code className="doc-inline-code">~/Onno</code>).
+                  </>
+                )}
+              </p>
             </div>
           </div>
         )}
@@ -668,8 +834,27 @@ function ConnectAgentModal({
 
   // Kept strictly in React memory; cleared on modal close/unmount, never stored in Web Storage or logged.
   const [createdToken, setCreatedToken] = useState<string | null>(null);
+  const [tlsPin, setTlsPin] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<'stdio' | 'http'>('stdio');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .getHealth()
+      .then((h) => {
+        if (!active) return;
+        if (h.tls_mode === 'self-signed' && h.tls_fingerprint_sha256) {
+          setTlsPin(h.tls_fingerprint_sha256);
+        }
+      })
+      .catch(() => {
+        // ignore
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -713,6 +898,13 @@ function ConnectAgentModal({
   }
 
   const origin = window.location.origin;
+  const stdioEnv: Record<string, string> = createdToken
+    ? {
+        ONNO_URL: origin,
+        ONNO_TOKEN: createdToken,
+        ...(tlsPin ? { ONNO_TLS_PIN: tlsPin } : {}),
+      }
+    : {};
   const stdioSnippet = createdToken
     ? JSON.stringify(
         {
@@ -720,10 +912,7 @@ function ConnectAgentModal({
             onno: {
               command: 'onno',
               args: ['mcp'],
-              env: {
-                ONNO_URL: origin,
-                ONNO_TOKEN: createdToken,
-              },
+              env: stdioEnv,
             },
           },
         },

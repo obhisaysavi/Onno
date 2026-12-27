@@ -251,6 +251,27 @@ paths:
       responses:
         "200":
           description: Updated folder list
+  /devices/{id}/ignored:
+    put:
+      operationId: setDeviceIgnored
+      summary: Report local ignored or skipped paths for a connected device
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Ignored paths updated
+  /ignored:
+    get:
+      operationId: listIgnored
+      summary: List local ignored or skipped paths reported by connected devices
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: Reported ignored paths
   /admin/settings:
     get:
       operationId: getAdminSettings

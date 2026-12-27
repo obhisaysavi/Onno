@@ -184,6 +184,9 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	if !req.ForceConflictCopy && strings.EqualFold(q.Get("force_conflict_copy"), "true") {
 		req.ForceConflictCopy = true
 	}
+	if !req.IfEmpty && strings.EqualFold(q.Get("if_empty"), "true") {
+		req.IfEmpty = true
+	}
 
 	meta, err := s.drive.Delete(r.Context(), principalFrom(r), req, s.clientIP(r))
 	if err != nil {

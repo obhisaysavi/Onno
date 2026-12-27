@@ -27,6 +27,7 @@ type SearchIndexer struct {
 	blobs blobs.BlobStore
 
 	jobs      chan indexJob
+	stopCh    chan struct{}
 	wg        sync.WaitGroup
 	inflight  sync.WaitGroup
 	closeOnce sync.Once
@@ -41,6 +42,7 @@ func NewSearchIndexer(st *store.Store, bs blobs.BlobStore) *SearchIndexer {
 		store:  st,
 		blobs:  bs,
 		jobs:   make(chan indexJob, 1024),
+		stopCh: make(chan struct{}),
 		ctx:    ctx,
 		cancel: cancel,
 	}
@@ -86,13 +88,17 @@ func (idx *SearchIndexer) WaitIdle(ctx context.Context) error {
 }
 
 // Close stops the background worker cleanly.
+// It signals stopCh first (rather than canceling idx.ctx mid-SQLite-query) so any
+// single in-flight database query completes synchronously and returns its connection
+// to database/sql before Store.Close() runs.
 func (idx *SearchIndexer) Close() {
 	if idx == nil {
 		return
 	}
 	idx.closeOnce.Do(func() {
-		idx.cancel()
+		close(idx.stopCh)
 		idx.wg.Wait()
+		idx.cancel()
 	})
 }
 
@@ -100,7 +106,12 @@ func (idx *SearchIndexer) loop() {
 	defer idx.wg.Done()
 	for {
 		select {
-		case <-idx.ctx.Done():
+		case <-idx.stopCh:
+			return
+		default:
+		}
+		select {
+		case <-idx.stopCh:
 			return
 		case job := <-idx.jobs:
 			idx.process(job)

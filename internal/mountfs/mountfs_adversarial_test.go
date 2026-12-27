@@ -257,6 +257,9 @@ func TestAdversarialOfflineWritebackCoalescingUncachedRestartAndENOSPC(t *testin
 	if report.Merged != 1 {
 		t.Fatalf("expected coalesced BaseRevision=1 to trigger 1 3-way auto-merge, got %+v", report)
 	}
+	if report.Conflicts != 1 {
+		t.Fatalf("expected uncached offline write to existing hub path to trigger 1 conflict copy (spec/03 §3/§6), got %+v", report)
+	}
 
 	wantMerged := "line 1 peer-edit\nline 2\nline 3\nline 4\nline 5 edit-2-final\n"
 	if got := string(readAllFromDrive(t, vd2, "/wb/cached.txt")); got != wantMerged {
@@ -265,8 +268,23 @@ func TestAdversarialOfflineWritebackCoalescingUncachedRestartAndENOSPC(t *testin
 	if got := string(readAllFromDrive(t, vd2, "/wb/new-offline.txt")); got != "created-while-offline" {
 		t.Fatalf("new-offline.txt mismatch after flush: %q", got)
 	}
-	if got := string(readAllFromDrive(t, vd2, "/wb/uncached-existing.txt")); got != "edited-uncached-offline" {
-		t.Fatalf("uncached-existing.txt mismatch after flush: %q", got)
+	// Per spec/03 §3 & §6: offline mount write to an uncached existing hub path has no common ancestor,
+	// so hub head stays at canonical path and mount's write is saved as a flagged conflict copy.
+	if got := string(readAllFromDrive(t, vd2, "/wb/uncached-existing.txt")); got != "original-uncached" {
+		t.Fatalf("canonical uncached-existing.txt should stay at hub head: got %q", got)
+	}
+	var conflictPath string
+	for _, r := range report.Results {
+		if r.Path == "/wb/uncached-existing.txt" && r.Conflict && r.Meta != nil && r.Meta.IsConflict {
+			conflictPath = r.ResultPath
+			break
+		}
+	}
+	if conflictPath == "" || conflictPath == "/wb/uncached-existing.txt" {
+		t.Fatalf("expected flagged conflict copy for /wb/uncached-existing.txt, got report=%+v", report.Results)
+	}
+	if got := string(readAllFromDrive(t, vd2, conflictPath)); got != "edited-uncached-offline" {
+		t.Fatalf("conflict copy %s mismatch: got %q", conflictPath, got)
 	}
 }
 

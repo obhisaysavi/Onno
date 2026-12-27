@@ -97,7 +97,7 @@ function getEntrySubtitle(entry: EntryMeta, uploadJob?: UploadJob): string {
     return '2 copies kept · review conflict';
   }
   if (entry.is_dir) {
-    return 'Folder · synced locally';
+    return 'Folder';
   }
   const lower = entry.name.toLowerCase();
   if (lower.endsWith('.svg') || lower.endsWith('.html')) {
@@ -375,7 +375,6 @@ export function FilesBrowser({
 
           <h1 className="page-title">
             {isSearching ? `Search: “${searchQuery.trim()}”` : folderTitle}
-            {!isSearching && <span className="folder-sync-tag">Synced locally</span>}
           </h1>
         </div>
 
