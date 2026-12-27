@@ -75,8 +75,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runStatus(args[1:], stdout, stderr)
 	case "ignored":
 		return runIgnored(args[1:], stdout, stderr)
-	case "mount", "unmount",
-		"upgrade", "uninstall":
+	case "mount":
+		return runMount(args[1:], stdout, stderr)
+	case "unmount":
+		return runUnmount(args[1:], stdout, stderr)
+	case "upgrade", "uninstall":
 		// Verify embedded web UI is wired into the binary.
 		_ = web.DistFS
 		_, _ = fmt.Fprintf(stderr, "onno %s: not yet implemented\n", args[0])
