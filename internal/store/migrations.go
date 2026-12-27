@@ -223,6 +223,18 @@ CREATE INDEX IF NOT EXISTS idx_entries_deleted_at ON entries(deleted_at) WHERE d
 CREATE INDEX IF NOT EXISTS idx_entries_is_conflict ON entries(is_conflict, path_ci) WHERE deleted_at IS NULL AND is_conflict = 1;
 `,
 	},
+	{
+		version: 4,
+		name:    "fts_rowid_map",
+		sql: `
+CREATE TABLE IF NOT EXISTS fts_rowid_map (
+	entry_id TEXT PRIMARY KEY,
+	fts_rowid INTEGER NOT NULL
+);
+INSERT OR REPLACE INTO fts_rowid_map (entry_id, fts_rowid)
+SELECT entry_id, rowid FROM entries_fts;
+`,
+	},
 }
 
 // LatestSchemaVersion returns the highest built-in schema migration version.
