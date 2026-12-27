@@ -53,6 +53,11 @@ func sha256File(t *testing.T, p string) (string, int64) {
 	return hex.EncodeToString(h.Sum(nil)), n
 }
 
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
 // TestWinFspLiveDriveLetterOperations proves the REAL Windows WinFsp kernel mount through an
 // actual Windows drive letter (e.g. O:\) using PowerShell, Explorer-style robocopy, an editor
 // atomic-save + in-place edit workflow, and offline/reconnect — never bypassing the OS VFS.
@@ -157,8 +162,45 @@ func TestWinFspLiveDriveLetterOperations(t *testing.T) {
 		t.Fatalf("Explorer-style robocopy round-trip content mismatch")
 	}
 
-	// 3. Editor save workflows on drive letter:
-	//    (a) In-place open/truncate/write (Notepad-style), (b) atomic temp-file + Move-Item -Force (VS Code-style).
+	// 2b. Real Windows Explorer Shell.Application CopyHere (literal Explorer copy COM engine) IN & OUT.
+	shellSrc := filepath.Join(t.TempDir(), "shell-src")
+	shellDst := filepath.Join(t.TempDir(), "shell-dst")
+	if err := os.MkdirAll(shellSrc, 0o750); err != nil {
+		t.Fatalf("mkdir shellSrc: %v", err)
+	}
+	if err := os.MkdirAll(shellDst, 0o750); err != nil {
+		t.Fatalf("mkdir shellDst: %v", err)
+	}
+	shellPayload := bytes.Repeat([]byte("windows-explorer-shell-copy-"), 1024)
+	if err := os.WriteFile(filepath.Join(shellSrc, "explorer.txt"), shellPayload, 0o644); err != nil {
+		t.Fatalf("write explorer.txt: %v", err)
+	}
+	shellMountDir := filepath.Join(root, "shell-copy")
+	if err := os.MkdirAll(shellMountDir, 0o750); err != nil {
+		t.Fatalf("mkdir shell-copy on %s: %v", root, err)
+	}
+	shellScript := fmt.Sprintf(`
+$sh = New-Object -ComObject Shell.Application
+$dst = $sh.NameSpace('%s')
+$dst.CopyHere('%s', 0x14)
+$deadline = (Get-Date).AddSeconds(15)
+while (-not (Test-Path '%s\explorer.txt') -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+$out = $sh.NameSpace('%s')
+$out.CopyHere('%s\explorer.txt', 0x14)
+$deadline = (Get-Date).AddSeconds(15)
+while (-not (Test-Path '%s\explorer.txt') -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+`, shellMountDir, filepath.Join(shellSrc, "explorer.txt"), shellMountDir, shellDst, shellMountDir, shellDst)
+	if out, err := runPS(t, shellScript); err != nil {
+		t.Fatalf("Windows Explorer Shell.Application CopyHere failed: %v\n%s", err, out)
+	}
+	gotShell, err := os.ReadFile(filepath.Join(shellDst, "explorer.txt"))
+	if err != nil || !bytes.Equal(gotShell, shellPayload) {
+		t.Fatalf("Windows Explorer Shell.Application CopyHere round-trip mismatch: err=%v len=%d want=%d", err, len(gotShell), len(shellPayload))
+	}
+
+	// 3. Real editor workflows on drive letter:
+	//    (a) Real vim.exe editing O:\editor\notes.md (if installed),
+	//    (b) In-place open/truncate/write (Notepad-style), (c) atomic temp-file + Move-Item -Force (VS Code-style).
 	editorDir := filepath.Join(root, "editor")
 	if err := os.MkdirAll(editorDir, 0o750); err != nil {
 		t.Fatalf("mkdir editor: %v", err)
@@ -166,6 +208,17 @@ func TestWinFspLiveDriveLetterOperations(t *testing.T) {
 	docPath := filepath.Join(editorDir, "notes.md")
 	if err := os.WriteFile(docPath, []byte("# Initial\nLine 1\n"), 0o644); err != nil {
 		t.Fatalf("editor initial write: %v", err)
+	}
+	if vimPath := `C:\Program Files\Git\usr\bin\vim.exe`; fileExists(vimPath) {
+		vimCmd := exec.Command(vimPath, "-u", "NONE", "-n", "-es", "-c", `1s/Initial/Edited-By-Real-Vim/`, "-c", "wq", docPath)
+		if out, err := vimCmd.CombinedOutput(); err != nil {
+			t.Fatalf("real vim.exe edit on %s failed: %v\n%s", docPath, err, string(out))
+		}
+		gotVim, err := os.ReadFile(docPath)
+		if err != nil || !strings.Contains(string(gotVim), "# Edited-By-Real-Vim") {
+			t.Fatalf("real vim.exe edit did not persist on %s: err=%v got=%q", docPath, err, string(gotVim))
+		}
+		t.Logf("Verified real vim.exe edit on %s", docPath)
 	}
 	// In-place editor save (O_RDWR | O_TRUNC).
 	f, err := os.OpenFile(docPath, os.O_RDWR|os.O_TRUNC, 0o644)

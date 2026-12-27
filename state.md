@@ -3,30 +3,30 @@
 > **First file every new agent must read.** Update this file whenever you claim a ticket, record a decision, hit a blocker, or finish verification. Follow all rules in [AGENTS.md](AGENTS.md).
 
 ## Current Status
-- **Phase**: **ALL 13/13 TICKETS (`T-01`–`T-13`) COMPLETE & INDEPENDENTLY SIGNED OFF (`PASS`).**
-- **Next Action**: Confirm merge of `feat/t13-acceptance-scale-signoff` into `main` and push to `origin` (`https://github.com/avirooppal/Onno.git`). Nothing has been published.
-- **Active Blockers**: Awaiting user approval to merge final branch `feat/t13-acceptance-scale-signoff` into `main` (and optional release publish decision).
+- **Phase**: Post-T13 reliability, onboarding, Windows WinFsp mount proof, and honest `T-01`–`T-13` stub audit in progress on branch `feat/zero-loss-and-device-onboarding` (NOT merged to `main`).
+- **Next Action**: Review the `T-01`–`T-13` stub audit below (especially P0 `Dockerfile:35` crash, P1 OS keychain & CI) and decide which items to fix before merging `feat/zero-loss-and-device-onboarding`. Nothing has been published.
+- **Active Blockers**: Awaiting user decision on non-mount audit findings and eventual merge approval.
 - **Unverified Platforms/Targets** (full list in `spec/readiness-report.md`):
   - **GitHub Actions CI (`.github/workflows/ci.yml`)** (`UNVERIFIED`: `origin/main` was pushed, but no CI workflow run log or green status has been observed/verified locally or via `gh`).
   - **`go test -race` (local & CI)** (`UNVERIFIED`: never executed locally — no `gcc`/CGO toolchain on Windows host; CI execution itself is `UNVERIFIED`).
   - Constrained 2 vCPU / 2 GB RAM Linux cgroup container (`UNVERIFIED` locally: Docker Desktop daemon not running; 100k-file scale envelope verified on host at `p95=35.2ms`–`64.2ms`).
   - **Real OS kernel virtual mounts (`onno mount`)**:
-    - Windows WinFsp (`amd64`): **VERIFIED (`PASS`)** — real `CGO_ENABLED=0` `github.com/winfsp/cgofuse v1.6.0` (MIT + WinFsp FLOSS exception) bridge mounted live drive letter `O:\` with WinFsp `2.2.26323`: PowerShell mkdir/write/read/rename/delete, Explorer-style `robocopy` IN/OUT, editor in-place + atomic `Move-Item -Force`, offline uncached I/O error + cached read + offline writes + reconnect flush (`9.36s`), AND real **10 GiB** (`10,737,418,240` bytes, 2,560 unique 4 MiB chunks) streaming write (`4m40.3s`) + readback (`1m3.6s`, `HeapAlloc=3.05 MiB`, exact SHA-256).
+    - Windows WinFsp (`amd64`): **VERIFIED (`PASS`)** — real `CGO_ENABLED=0` `github.com/winfsp/cgofuse v1.6.0` (MIT + WinFsp FLOSS exception) bridge mounted live drive letter `O:\` with WinFsp `2.2.26323`: PowerShell mkdir/write/read/rename/delete, Explorer `Shell.Application CopyHere` + `robocopy` IN/OUT, real `vim.exe` + in-place + atomic `Move-Item -Force` edits, offline uncached I/O error + cached read + offline writes + reconnect flush, AND real **10 GiB** (`10,737,418,240` bytes, 2,560 unique 4 MiB chunks) streaming write (`4m40.3s`) + readback (`1m3.6s`, `HeapAlloc=3.05 MiB`, exact SHA-256).
     - Windows WinFsp (`arm64`): `CGO_ENABLED=0` cross-build verified; runtime `UNVERIFIED` (no `arm64` host).
     - Linux FUSE3 & macOS loopback NFSv3: `UNVERIFIED` (exit immediately with explicit `"not supported yet"` error instead of sitting idle).
   - macOS Gatekeeper live prompt & Windows `arm64` runtime (`UNVERIFIED`: no macOS or Windows `arm64` runner on host).
+  - External Garage/SeaweedFS live S3 server (`UNVERIFIED` locally: Docker Desktop daemon not running; S3 SigV4 proxy + LRU cache + corruption detection verified against in-process SigV4 S3 server).
+  - Live multi-arch Docker container build/run & live OS reboot service activation (`UNVERIFIED` locally: Docker Desktop daemon not running; generated unit/plist/XML files & `Msxml2.DOMDocument.6.0` verified in `t.TempDir()`).
+  - Physical cross-OS LAN machines & physical iOS Safari / Android Chrome devices (`UNVERIFIED` locally: verified via loopback LAN sync `126–316ms` and Playwright `390×844` emulation).
 
 ## Independent T-01–T-13 Stub & Honesty Audit (2026-12-27, Reviewer `39000a23-a429-4ed7-b038-d1b5e8482d36`)
 Findings reported before fixing anything outside mounting:
-- **P0 — `T-08` Kernel Mount Stubs**: All 3 OS drivers previously ignored `*VirtualDrive` and returned no-op `newContextDriverMount`. (Fixed on Windows via `cgofuse` nocgo; Linux/macOS now fail fast with `"not supported yet"` until wired & verified on real OS/CI.)
+- **P0 — `T-08` Kernel Mount Stubs**: All 3 OS drivers previously ignored `*VirtualDrive` and returned no-op `newContextDriverMount`. (Fixed & proven live on Windows `amd64` via `cgofuse` nocgo; Linux/macOS now fail fast with `"not supported yet"` until wired & verified on real OS/CI.)
 - **P0 — `T-12` Fatal `Dockerfile:35` Crash**: `CMD ["hub", "--listen", "0.0.0.0:8080", "--behind-proxy", "--data-dir", "/data"]` omits `--allow-insecure-http` and crashes immediately in `ResolveTLSMode` (`internal/httpapi/tls.go:107-112`).
 - **P1 — `T-03`/`T-06`/`T-07` Missing OS Keychain**: `internal/syncengine/config.go:33` (`DefaultKeychain`) is always `nil`; `internal/mcp/stdio.go` has no OS keychain integration (tokens always stored in `0600` JSON).
 - **P1 — `T-01` CI & OpenAPI Validation**: `.github/workflows/ci.yml` never verified green (`go-version: "1.23"` vs `go.mod` `toolchain go1.24.2`); `TestOpenAPIContractValidBase` (`cmd/onno/main_test.go:102-134`) is a substring stub, not OpenAPI 3.1 schema validation.
 - **P2 — `T-09`/`T-11` Frontend Stubs**: Missing self-hosted `.woff2` font files (`web/src/styles/tokens.css:77-79`); hardcoded `Synced locally` tag (`web/src/components/FilesBrowser.tsx:376`); hardcoded `Connected` / `Sync folder & Mount` status (`web/src/components/DevicesAgentsView.tsx:257-260`); `IgnoredView.tsx` does not display per-device local ignored paths.
 - **P2 — `T-03` Auto-TLS HTTP-01**: `internal/httpapi/server.go:275` discards `*autocert.Manager` (TLS-ALPN-01 only, no HTTP-01 challenge/redirect).
-  - External Garage/SeaweedFS live S3 server (`UNVERIFIED` locally: Docker Desktop daemon not running; S3 SigV4 proxy + LRU cache + corruption detection verified against in-process SigV4 S3 server).
-  - Live multi-arch Docker container build/run & live OS reboot service activation (`UNVERIFIED` locally: Docker Desktop daemon not running; generated unit/plist/XML files & `Msxml2.DOMDocument.6.0` verified in `t.TempDir()`).
-  - Physical cross-OS LAN machines & physical iOS Safari / Android Chrome devices (`UNVERIFIED` locally: verified via loopback LAN sync `126–316ms` and Playwright `390×844` emulation).
 
 ## Approved Decisions
 | Date | Decision | Reference |
