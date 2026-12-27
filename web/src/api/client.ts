@@ -18,6 +18,91 @@ export interface User {
   created_at: string;
 }
 
+export interface FolderGrant {
+  path_prefix: string;
+  mode: 'read' | 'write' | string;
+}
+
+export interface UserWithGrants extends User {
+  disabled_at?: string;
+  password_changed_at?: string;
+  grants: FolderGrant[];
+}
+
+export interface TokenRecord {
+  id: string;
+  user_id: string;
+  label: string;
+  token_type: 'device' | 'agent' | 'api' | string;
+  actor_type: 'person' | 'agent' | string;
+  actor_name: string;
+  device_name?: string;
+  grants: FolderGrant[];
+  expires_at?: string;
+  revoked_at?: string;
+  created_at: string;
+}
+
+export interface CreateTokenRequest {
+  label: string;
+  token_type: 'device' | 'agent' | 'api';
+  actor_type?: 'person' | 'agent';
+  actor_name?: string;
+  device_name?: string;
+  grants: FolderGrant[];
+  expires_in_seconds?: number;
+  never_expires?: boolean;
+}
+
+export interface CreateTokenResponse {
+  token: TokenRecord;
+  bearer_token: string;
+}
+
+export interface ConnectCodeRecord {
+  id: string;
+  user_id: string;
+  device_name: string;
+  grants: FolderGrant[];
+  expires_at: string;
+  used_at?: string;
+  created_at: string;
+}
+
+export interface CreateConnectCodeResponse {
+  connect_code: ConnectCodeRecord;
+  code: string;
+}
+
+export interface HubSettings {
+  retention_days: number;
+  max_file_size_bytes: number;
+  disk_reserve_percent: number;
+  disk_reserve_min_bytes: number;
+  disk_reserve_max_bytes: number;
+  agent_reads_per_min: number;
+  agent_writes_per_min: number;
+  device_max_concurrent_transfers: number;
+  s3_lru_cache_bytes: number;
+}
+
+export type HubSettingsPatch = Partial<HubSettings>;
+
+export interface InviteRecord {
+  id: string;
+  username_hint?: string;
+  grants: FolderGrant[];
+  created_by: string;
+  expires_at: string;
+  used_at?: string;
+  created_at: string;
+}
+
+export interface CreateInviteResponse {
+  invite: InviteRecord;
+  token: string;
+}
+
 export interface AuthResponse {
   user: User;
   csrf_token: string;
@@ -448,6 +533,74 @@ export const api = {
     const res = await requestJSON<{ entries?: unknown[] }>('/api/v1/trash?limit=100');
     return res.entries?.length ?? 0;
   },
+
+  listTokens: (all = false) =>
+    requestJSON<{ tokens: TokenRecord[] }>(`/api/v1/tokens${all ? '?all=true' : ''}`),
+
+  createToken: (payload: CreateTokenRequest) =>
+    requestJSON<CreateTokenResponse>('/api/v1/tokens', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  revokeToken: (id: string) =>
+    requestJSON<{ ok: boolean }>(`/api/v1/tokens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  createConnectCode: (payload: { device_name: string; grants: FolderGrant[] }) =>
+    requestJSON<CreateConnectCodeResponse>('/api/v1/connect-codes', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  getDeviceSyncFolders: (tokenId: string) =>
+    requestJSON<{ folders: string[] }>(
+      `/api/v1/devices/${encodeURIComponent(tokenId)}/sync-folders`,
+    ),
+
+  setDeviceSyncFolders: (tokenId: string, folders: string[]) =>
+    requestJSON<{ folders: string[] }>(
+      `/api/v1/devices/${encodeURIComponent(tokenId)}/sync-folders`,
+      {
+        method: 'PUT',
+        body: { folders },
+      },
+    ),
+
+  getAdminSettings: () => requestJSON<{ settings: HubSettings }>('/api/v1/admin/settings'),
+
+  updateAdminSettings: (patch: HubSettingsPatch) =>
+    requestJSON<{ settings: HubSettings }>('/api/v1/admin/settings', {
+      method: 'PATCH',
+      body: patch,
+    }),
+
+  listUsers: () => requestJSON<{ users: UserWithGrants[] }>('/api/v1/admin/users'),
+
+  createInvite: (payload: { username_hint?: string; grants: FolderGrant[] }) =>
+    requestJSON<CreateInviteResponse>('/api/v1/invites', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  disableUser: (id: string, disabled: boolean) =>
+    requestJSON<{ ok: boolean }>(`/api/v1/admin/users/${encodeURIComponent(id)}/disable`, {
+      method: 'POST',
+      body: { disabled },
+    }),
+
+  setUserGrants: (id: string, grants: FolderGrant[]) =>
+    requestJSON<{ ok: boolean }>(`/api/v1/admin/users/${encodeURIComponent(id)}/grants`, {
+      method: 'PUT',
+      body: { grants },
+    }),
+
+  changePassword: (payload: { current_password: string; new_password: string }) =>
+    requestJSON<{ ok: boolean }>('/api/v1/auth/change-password', {
+      method: 'POST',
+      body: payload,
+    }),
 };
 
 /* SHA-256 helper using Web Crypto API */

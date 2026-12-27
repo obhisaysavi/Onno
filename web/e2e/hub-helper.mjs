@@ -12,6 +12,7 @@ export const WEB_DIR = path.resolve(__dirname, '..');
 export const REPO_DIR = path.resolve(WEB_DIR, '..');
 export const SCREENSHOT_DIR = path.join(WEB_DIR, 'test-results', 't09-screenshots');
 export const T10_SCREENSHOT_DIR = path.join(WEB_DIR, 'test-results', 't10-screenshots');
+export const T11_SCREENSHOT_DIR = path.join(WEB_DIR, 'test-results', 't11-screenshots');
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -77,6 +78,11 @@ export function screenshotPath(name) {
 export function t10ScreenshotPath(name) {
   fs.mkdirSync(T10_SCREENSHOT_DIR, { recursive: true });
   return path.join(T10_SCREENSHOT_DIR, name);
+}
+
+export function t11ScreenshotPath(name) {
+  fs.mkdirSync(T11_SCREENSHOT_DIR, { recursive: true });
+  return path.join(T11_SCREENSHOT_DIR, name);
 }
 
 export async function apiUploadText(hubUrl, bearerToken, filePath, content, expectedRevision) {
