@@ -126,7 +126,7 @@ func (d windowsDriver) Mount(ctx context.Context, vd *VirtualDrive, mountpoint s
 	mp := normalizeWindowsMountpoint(mountpoint)
 	doneCh := make(chan bool, 1)
 	go func() {
-		ok := host.Mount(mp, []string{"-o", "volname=Onno"})
+		ok := host.Mount(mp, []string{"-o", "volname=Onno", "-o", "uid=-1", "-o", "gid=-1"})
 		doneCh <- ok
 		close(doneCh)
 	}()
@@ -137,7 +137,21 @@ func (d windowsDriver) Mount(ctx context.Context, vd *VirtualDrive, mountpoint s
 
 	select {
 	case <-winFS.initCh:
-		// Filesystem initialized in WinFsp kernel driver.
+		// Filesystem initialized in WinFsp; wait briefly for Windows kernel drive symlink to become live.
+		readyDeadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(readyDeadline) {
+			if err := verifyLiveMountpoint(mp); err == nil {
+				break
+			}
+			select {
+			case ok := <-doneCh:
+				return nil, fmt.Errorf("mountfs: WinFsp mount at %s exited during startup (ok=%v)", mp, ok)
+			case <-ctx.Done():
+				host.Unmount()
+				return nil, ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
 	case ok := <-doneCh:
 		return nil, fmt.Errorf("mountfs: WinFsp mount at %s exited before initialization (ok=%v)", mp, ok)
 	case <-timer.C:
@@ -336,11 +350,11 @@ func fillStatFromMeta(stat *fuse.Stat_t, meta *drive.EntryMeta) {
 		ct = fuse.NewTimespec(meta.CreatedAt)
 	}
 	if meta.IsDir {
-		stat.Mode = fuse.S_IFDIR | 0o755
+		stat.Mode = fuse.S_IFDIR | 0o777
 		stat.Nlink = 2
 		stat.Size = 0
 	} else {
-		stat.Mode = fuse.S_IFREG | 0o644
+		stat.Mode = fuse.S_IFREG | 0o666
 		stat.Nlink = 1
 		stat.Size = meta.Size
 	}
@@ -355,7 +369,7 @@ func fillStatFromMeta(stat *fuse.Stat_t, meta *drive.EntryMeta) {
 func (fs *winFspFS) Getattr(p string, stat *fuse.Stat_t, fh uint64) int {
 	if p == "/" {
 		now := fuse.Now()
-		stat.Mode = fuse.S_IFDIR | 0o755
+		stat.Mode = fuse.S_IFDIR | 0o777
 		stat.Nlink = 2
 		stat.Atim = now
 		stat.Mtim = now
@@ -388,6 +402,11 @@ func (fs *winFspFS) Getattr(p string, stat *fuse.Stat_t, fh uint64) int {
 
 	meta, err := fs.vd.Stat(fs.ctx, p)
 	if err != nil {
+		if errors.Is(err, ErrOfflineUncached) {
+			// Unknown path while offline: return ENOENT so Windows allows Create() of new offline files.
+			// Known uncached files return metadata from Stat() and then fail Open()/ReadFile() with -EIO.
+			return -fuse.ENOENT
+		}
 		return mapErrToFuse(err)
 	}
 	fillStatFromMeta(stat, meta)
@@ -670,6 +689,14 @@ func (fs *winFspFS) flushHandle(h *winFileHandle) int {
 }
 
 func (fs *winFspFS) Flush(_ string, fh uint64) int {
+	h := fs.getHandle(fh)
+	if h == nil {
+		return 0
+	}
+	return fs.flushHandle(h)
+}
+
+func (fs *winFspFS) Fsync(_ string, _ bool, fh uint64) int {
 	h := fs.getHandle(fh)
 	if h == nil {
 		return 0

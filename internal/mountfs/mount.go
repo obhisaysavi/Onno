@@ -37,7 +37,7 @@ func Mount(ctx context.Context, opts Options) (*MountedDrive, error) {
 	if mountpoint == "" {
 		return nil, errors.New("mountfs: mountpoint is required")
 	}
-	opts.Mountpoint = filepath.Clean(mountpoint)
+	opts.Mountpoint = cleanMountpoint(mountpoint)
 	if strings.TrimSpace(opts.StateDir) == "" {
 		opts.StateDir = DefaultMountStateDir()
 	}
@@ -168,7 +168,7 @@ func Unmount(mountpoint, stateDir string) error {
 	if mp == "" {
 		return errors.New("mountfs: mountpoint is required")
 	}
-	mp = filepath.Clean(mp)
+	mp = cleanMountpoint(mp)
 	if strings.TrimSpace(stateDir) == "" {
 		stateDir = DefaultMountStateDir()
 	}
@@ -194,6 +194,18 @@ func Unmount(mountpoint, stateDir string) error {
 		return err
 	}
 	return nil
+}
+
+// cleanMountpoint normalizes mountpoint without corrupting Windows bare drive letters ("O:" -> "O:.").
+func cleanMountpoint(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) == 2 && s[1] == ':' {
+		return strings.ToUpper(s)
+	}
+	if len(s) == 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
+		return strings.ToUpper(s[:2])
+	}
+	return filepath.Clean(s)
 }
 
 func verifyLiveMountpoint(mountpoint string) error {

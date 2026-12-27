@@ -105,6 +105,7 @@ type VirtualDrive struct {
 	mounted   bool
 	state     string
 	lastError string
+	knownMeta map[string]drive.EntryMeta
 }
 
 // Open initializes a VirtualDrive backed by engine with its bounded LRU read cache
@@ -159,6 +160,7 @@ func Open(engine *syncengine.Engine, opts Options) (*VirtualDrive, error) {
 		driverProbe:   drv.Probe(),
 		mounted:       true,
 		state:         "synced",
+		knownMeta:     make(map[string]drive.EntryMeta),
 	}, nil
 }
 
@@ -253,9 +255,12 @@ func (v *VirtualDrive) ReadDir(ctx context.Context, remotePath string) ([]drive.
 	v.setStatus("synced", "")
 
 	byPath := make(map[string]drive.EntryMeta, len(entries))
+	v.mu.Lock()
 	for _, e := range entries {
 		byPath[e.PathNFC] = e
+		v.knownMeta[e.PathNFC] = e
 	}
+	v.mu.Unlock()
 
 	// Overlay pending offline writeback items belonging to normPath.
 	for _, it := range v.wb.Snapshot() {
@@ -345,12 +350,53 @@ func (v *VirtualDrive) Stat(ctx context.Context, remotePath string) (*drive.Entr
 			if cachedMeta, ok := v.cache.GetMeta(normPath); ok {
 				return cachedMeta, nil
 			}
+			if km, ok := v.lookupOfflineKnownMeta(normPath); ok {
+				return km, nil
+			}
 			return nil, fmt.Errorf("%s: %w", normPath, ErrOfflineUncached)
 		}
 		return nil, translateAPIError(err)
 	}
 	v.setStatus("synced", "")
+	v.recordKnownMeta(*meta)
 	return meta, nil
+}
+
+func (v *VirtualDrive) recordKnownMeta(meta drive.EntryMeta) {
+	v.mu.Lock()
+	v.knownMeta[meta.PathNFC] = meta
+	// Also record ancestor directories so offline path traversal (e.g. Windows Getattr on parent dir) succeeds.
+	for dir := parentDir(meta.PathNFC); dir != "" && dir != "/"; dir = parentDir(dir) {
+		if _, exists := v.knownMeta[dir]; !exists {
+			v.knownMeta[dir] = drive.EntryMeta{
+				PathNFC: dir,
+				Name:    path.Base(dir),
+				IsDir:   true,
+			}
+		}
+	}
+	v.mu.Unlock()
+}
+
+func (v *VirtualDrive) lookupOfflineKnownMeta(normPath string) (*drive.EntryMeta, bool) {
+	v.mu.RLock()
+	if m, ok := v.knownMeta[normPath]; ok {
+		v.mu.RUnlock()
+		return &m, true
+	}
+	v.mu.RUnlock()
+
+	prefix := normPath + "/"
+	for p := range v.wb.PinnedPaths() {
+		if strings.HasPrefix(p, prefix) {
+			return &drive.EntryMeta{
+				PathNFC: normPath,
+				Name:    path.Base(normPath),
+				IsDir:   true,
+			}, true
+		}
+	}
+	return nil, false
 }
 
 // ReadFile opens a streaming reader for remotePath.

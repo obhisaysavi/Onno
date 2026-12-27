@@ -11,7 +11,7 @@
   - **`go test -race` (local & CI)** (`UNVERIFIED`: never executed locally — no `gcc`/CGO toolchain on Windows host; CI execution itself is `UNVERIFIED`).
   - Constrained 2 vCPU / 2 GB RAM Linux cgroup container (`UNVERIFIED` locally: Docker Desktop daemon not running; 100k-file scale envelope verified on host at `p95=35.2ms`–`64.2ms`).
   - **Real OS kernel virtual mounts (`onno mount`)**:
-    - Windows WinFsp (`amd64`): real `CGO_ENABLED=0` `github.com/winfsp/cgofuse` (MIT) bridge implemented in `internal/mountfs/driver_windows.go`; live drive-letter test pending WinFsp MSI UAC install completion on host (`UNVERIFIED` until drive-letter proof passes).
+    - Windows WinFsp (`amd64`): **VERIFIED (`PASS`)** — real `CGO_ENABLED=0` `github.com/winfsp/cgofuse v1.6.0` (MIT + WinFsp FLOSS exception) bridge mounted live drive letter `O:\` with WinFsp `2.2.26323`: PowerShell mkdir/write/read/rename/delete, Explorer-style `robocopy` IN/OUT, editor in-place + atomic `Move-Item -Force`, offline uncached I/O error + cached read + offline writes + reconnect flush (`9.36s`), AND real **10 GiB** (`10,737,418,240` bytes, 2,560 unique 4 MiB chunks) streaming write (`4m40.3s`) + readback (`1m3.6s`, `HeapAlloc=3.05 MiB`, exact SHA-256).
     - Windows WinFsp (`arm64`): `CGO_ENABLED=0` cross-build verified; runtime `UNVERIFIED` (no `arm64` host).
     - Linux FUSE3 & macOS loopback NFSv3: `UNVERIFIED` (exit immediately with explicit `"not supported yet"` error instead of sitting idle).
   - macOS Gatekeeper live prompt & Windows `arm64` runtime (`UNVERIFIED`: no macOS or Windows `arm64` runner on host).
