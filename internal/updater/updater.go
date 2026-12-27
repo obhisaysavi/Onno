@@ -269,6 +269,35 @@ func Uninstall(ctx context.Context, opts UninstallOptions) (*UninstallResult, er
 		DataPreserved: !opts.PurgeData,
 	}
 
+	// Pre-validate all purge targets BEFORE stopping services, unmounting drives, or deleting binaries
+	// so a rejected purge target produces zero destructive side effects.
+	var purgeTargets []string
+	if opts.PurgeData {
+		seen := make(map[string]bool)
+		for _, dir := range []string{opts.DataDir, opts.ConfigDir, opts.MountStateDir} {
+			cleaned := strings.TrimSpace(dir)
+			if cleaned == "" {
+				continue
+			}
+			abs, err := filepath.Abs(cleaned)
+			if err != nil {
+				return res, fmt.Errorf("updater: resolve purge path %q: %w", cleaned, err)
+			}
+			key := abs
+			if runtime.GOOS == "windows" {
+				key = strings.ToLower(abs)
+			}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			if err := validateSafePurgeDir(abs); err != nil {
+				return res, err
+			}
+			purgeTargets = append(purgeTargets, abs)
+		}
+	}
+
 	if opts.ServiceManager != nil {
 		for _, role := range service.AllRoles {
 			removed, err := opts.ServiceManager.Uninstall(ctx, role)
@@ -320,23 +349,7 @@ func Uninstall(ctx context.Context, opts UninstallOptions) (*UninstallResult, er
 	}
 
 	if opts.PurgeData {
-		seen := make(map[string]bool)
-		for _, dir := range []string{opts.DataDir, opts.ConfigDir, opts.MountStateDir} {
-			cleaned := strings.TrimSpace(dir)
-			if cleaned == "" {
-				continue
-			}
-			abs, err := filepath.Abs(cleaned)
-			if err != nil {
-				return res, fmt.Errorf("updater: resolve purge path %q: %w", cleaned, err)
-			}
-			if seen[abs] {
-				continue
-			}
-			seen[abs] = true
-			if err := validateSafePurgeDir(abs); err != nil {
-				return res, err
-			}
+		for _, abs := range purgeTargets {
 			if _, err := os.Stat(abs); err == nil {
 				if err := os.RemoveAll(abs); err != nil {
 					return res, fmt.Errorf("updater: purge %q: %w", abs, err)
@@ -354,8 +367,19 @@ func validateSafePurgeDir(abs string) error {
 	if cleaned == string(filepath.Separator) || cleaned == "." || cleaned == filepath.VolumeName(cleaned)+string(filepath.Separator) {
 		return fmt.Errorf("updater: refusing to purge root directory %q", cleaned)
 	}
-	if home, err := os.UserHomeDir(); err == nil && filepath.Clean(home) == cleaned {
+	samePath := func(a, b string) bool {
+		if runtime.GOOS == "windows" {
+			return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+		}
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	if home, err := os.UserHomeDir(); err == nil && samePath(home, cleaned) {
 		return fmt.Errorf("updater: refusing to purge user home directory %q", cleaned)
+	}
+	if runtime.GOOS == "windows" {
+		if profile := strings.TrimSpace(os.Getenv("USERPROFILE")); profile != "" && samePath(profile, cleaned) {
+			return fmt.Errorf("updater: refusing to purge user profile directory %q", cleaned)
+		}
 	}
 	return nil
 }

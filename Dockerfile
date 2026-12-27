@@ -20,10 +20,12 @@ COPY web/embed.go ./web/embed.go
 COPY --from=web-builder /src/web/dist ./web/dist
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" \
-    -o /out/onno ./cmd/onno
+    -o /out/onno ./cmd/onno \
+    && mkdir -p /data && chown 65532:65532 /data
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=go-builder /out/onno /usr/local/bin/onno
+COPY --from=go-builder --chown=65532:65532 /data /data
 ENV ONNO_DATA_DIR=/data
 EXPOSE 8080
 VOLUME ["/data"]

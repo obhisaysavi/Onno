@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/onno-drive/onno/internal/mountfs"
@@ -238,5 +239,67 @@ func TestUninstallPreservesDataByDefaultAndPurgesOnFlag(t *testing.T) {
 	}
 	if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
 		t.Fatalf("expected dataDir purged, stat err=%v", err)
+	}
+}
+
+func TestUninstallPurgePreValidationAndCaseFold(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+
+	svcDir := filepath.Join(tmp, "services")
+	binPath := filepath.Join(tmp, "onno-keep.exe")
+	if err := os.WriteFile(binPath, []byte("keep-binary"), 0o755); err != nil {
+		t.Fatalf("write bin: %v", err)
+	}
+
+	mgr, err := service.NewManager(service.ManagerOptions{ServiceRoot: svcDir})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	svcPath, err := mgr.Install(ctx, service.Spec{Role: service.RoleHub, BinaryPath: binPath, Args: []string{"hub"}})
+	if err != nil {
+		t.Fatalf("install hub service: %v", err)
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("UserHomeDir: %v", err)
+	}
+	unsafeTarget := home
+	if runtime.GOOS == "windows" {
+		// Flip case to verify case-insensitive rejection on Windows.
+		if strings.ToUpper(home) != home {
+			unsafeTarget = strings.ToUpper(home)
+		} else {
+			unsafeTarget = strings.ToLower(home)
+		}
+	}
+
+	unmountCalled := false
+	_, err = Uninstall(ctx, UninstallOptions{
+		BinaryPath:     binPath,
+		DataDir:        unsafeTarget,
+		MountStateDir:  filepath.Join(tmp, "mount-state"),
+		PurgeData:      true,
+		ServiceManager: mgr,
+		ListMountsFn: func(_ string) ([]mountfs.MountRecord, error) {
+			return []mountfs.MountRecord{{Mountpoint: filepath.Join(tmp, "OnnoDrive")}}, nil
+		},
+		UnmountFn: func(_, _ string) error {
+			unmountCalled = true
+			return nil
+		},
+	})
+	if err == nil {
+		t.Fatalf("expected Uninstall to reject unsafe purge dir %q", unsafeTarget)
+	}
+	if unmountCalled {
+		t.Fatal("UnmountFn was called despite invalid purge target")
+	}
+	if _, err := os.Stat(binPath); err != nil {
+		t.Fatalf("BinaryPath was deleted despite rejected purge target: %v", err)
+	}
+	if _, err := os.Stat(svcPath); err != nil {
+		t.Fatalf("Service definition was deleted despite rejected purge target: %v", err)
 	}
 }

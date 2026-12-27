@@ -523,7 +523,7 @@ func renderLaunchAgentPlist(spec Spec) (string, error) {
 
 func renderWindowsTaskXML(spec Spec) (string, error) {
 	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-16"?>` + "\n")
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
 	b.WriteString(`<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">` + "\n")
 	b.WriteString("  <RegistrationInfo>\n")
 	fmt.Fprintf(&b, "    <Description>%s</Description>\n", xmlEscape(spec.Description))

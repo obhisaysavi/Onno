@@ -195,13 +195,12 @@ func TestWindowsScheduledTaskXML(t *testing.T) {
 		t.Fatalf("read task XML: %v", err)
 	}
 	text := string(raw)
-	// Strip UTF-16 declaration label for Go's UTF-8 xml.Unmarshal validation.
-	utf8XML := strings.Replace(text, `encoding="UTF-16"`, `encoding="UTF-8"`, 1)
 	var parsed any
-	if err := xml.Unmarshal([]byte(utf8XML), &parsed); err != nil {
+	if err := xml.Unmarshal(raw, &parsed); err != nil {
 		t.Fatalf("invalid task XML: %v\n%s", err, text)
 	}
 	for _, want := range []string{
+		`encoding="UTF-8"`,
 		"<LogonTrigger>",
 		"<RunLevel>LeastPrivilege</RunLevel>",
 		`<Command>C:\Users\Alice\AppData\Local\Programs\onno\onno.exe</Command>`,
