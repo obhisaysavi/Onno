@@ -6,12 +6,100 @@ export interface HealthResponse {
   status: string;
   version: string;
   instance_id: string;
+  host_name?: string;
   setup_required: boolean;
   tls_mode: string;
+  sharing_mode?: string;
+  local_url?: string;
+  share_urls?: string[];
   insecure_http_warning: boolean;
   tls_fingerprint_sha256?: string;
   listen_is_loopback?: boolean;
   lan_urls?: string[];
+}
+
+export interface SessionRecord {
+  id: string;
+  user_id: string;
+  label?: string;
+  last_seen_at?: string;
+  expires_at: string;
+  revoked_at?: string;
+  created_at: string;
+}
+
+export interface LoginLinkResponse {
+  id: string;
+  code: string;
+  url: string;
+  purpose: 'open' | 'phone' | string;
+  expires_at: string;
+  self_signed_warning?: boolean;
+}
+
+export interface OnboardingAgentItem {
+  id: string;
+  label: string;
+  actor_name: string;
+  device_name?: string;
+  token_type: string;
+  grants: FolderGrant[];
+  created_at: string;
+  last_seen_at?: string;
+}
+
+export interface OnboardingStatusResponse {
+  host_name: string;
+  local_url: string;
+  prompt_url: string;
+  prompt_line: string;
+  public_prompt_line: string;
+  has_agent: boolean;
+  connected_agents: OnboardingAgentItem[];
+  file_count: number;
+  has_files: boolean;
+  sharing_mode: 'off' | 'lan' | 'tailscale' | 'domain' | string;
+  sharing_enabled: boolean;
+  connected_devices: OnboardingAgentItem[];
+  pending_approvals: number;
+  is_owner: boolean;
+}
+
+export interface SharingStatusResponse {
+  mode: 'off' | 'lan' | 'tailscale' | 'domain' | string;
+  host_name: string;
+  local_url: string;
+  share_urls: string[];
+  domain?: string;
+  public_url?: string;
+  listen_addr?: string;
+  tls_fingerprint_sha256?: string;
+  self_signed_warning: boolean;
+  firewall_confirmed: boolean;
+  active: boolean;
+}
+
+export interface JoinInviteRecord {
+  id: string;
+  name: string;
+  grants: FolderGrant[];
+  status: 'pending_claim' | 'pending_approval' | 'approved' | 'rejected' | string;
+  device_name?: string;
+  device_os?: string;
+  issued_token_id?: string;
+  expires_at: string;
+  claimed_at?: string;
+  decided_at?: string;
+  created_at: string;
+}
+
+export interface CreateJoinInviteResponse {
+  invite: JoinInviteRecord;
+  code: string;
+  hub_url: string;
+  pin?: string;
+  windows_command: string;
+  unix_command: string;
 }
 
 export interface User {
@@ -621,6 +709,77 @@ export const api = {
       method: 'POST',
       body: payload,
     }),
+
+  createLoginLink: (payload?: { purpose?: 'open' | 'phone'; label?: string }) =>
+    requestJSON<LoginLinkResponse>('/api/v1/auth/link', {
+      method: 'POST',
+      body: payload ?? { purpose: 'open' },
+    }),
+
+  redeemLoginLink: async (code: string, label?: string): Promise<AuthResponse> => {
+    const res = await requestJSON<AuthResponse>('/api/v1/auth/link/redeem', {
+      method: 'POST',
+      body: { code, label },
+    });
+    setSessionState(res.user, res.csrf_token);
+    return res;
+  },
+
+  listSessions: () =>
+    requestJSON<{ sessions: SessionRecord[]; current_session_id: string }>('/api/v1/sessions'),
+
+  revokeSession: (id: string) =>
+    requestJSON<{ ok: boolean }>(`/api/v1/sessions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  getOnboardingStatus: () => requestJSON<OnboardingStatusResponse>('/api/v1/onboarding/status'),
+
+  getSharing: () => requestJSON<SharingStatusResponse>('/api/v1/sharing'),
+
+  updateSharing: (payload: {
+    mode: string;
+    listen_addr?: string;
+    domain?: string;
+    public_url?: string;
+    firewall_confirmed?: boolean;
+  }) =>
+    requestJSON<SharingStatusResponse>('/api/v1/sharing', {
+      method: 'PUT',
+      body: payload,
+    }),
+
+  listJoinInvites: () => requestJSON<{ invites: JoinInviteRecord[] }>('/api/v1/join-invites'),
+
+  createJoinInvite: (payload: { name: string; grants: FolderGrant[] }) =>
+    requestJSON<CreateJoinInviteResponse>('/api/v1/join-invites', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  approveJoinInvite: (id: string) =>
+    requestJSON<{ invite: JoinInviteRecord; token: TokenRecord }>(
+      `/api/v1/join-invites/${encodeURIComponent(id)}/approve`,
+      { method: 'POST' },
+    ),
+
+  rejectJoinInvite: (id: string) =>
+    requestJSON<{ invite: JoinInviteRecord }>(
+      `/api/v1/join-invites/${encodeURIComponent(id)}/reject`,
+      { method: 'POST' },
+    ),
+
+  updateTokenGrants: (id: string, grants: FolderGrant[]) =>
+    requestJSON<{ token: TokenRecord }>(`/api/v1/tokens/${encodeURIComponent(id)}/grants`, {
+      method: 'PUT',
+      body: { grants },
+    }),
+
+  getPromptMD: async (): Promise<string> => {
+    const res = await fetch('/prompt.md', { credentials: 'include' });
+    if (!res.ok) throw new ApiError(res.status, 'prompt_error', 'Failed to load prompt.md');
+    return res.text();
+  },
 };
 
 /* SHA-256 helper using Web Crypto API */

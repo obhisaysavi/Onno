@@ -1,5 +1,6 @@
 import { ReactNode, RefObject, useEffect, useState } from 'react';
 import {
+  CheckSquare,
   Clock,
   EyeOff,
   FilePlus2,
@@ -12,9 +13,12 @@ import {
   MoreHorizontal,
   Search,
   Settings,
+  Share2,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
+  Wrench,
   X,
 } from 'lucide-react';
 import { SyncConnectionState, User } from '../api/client';
@@ -23,7 +27,11 @@ import { BrandLogo } from './BrandLogo';
 import { StatusChip } from './StatusChip';
 
 export type NavSection =
+  | 'start'
   | 'files'
+  | 'sharing'
+  | 'try'
+  | 'tools'
   | 'history'
   | 'trash'
   | 'ignored'
@@ -39,6 +47,7 @@ interface AppShellProps {
   connectionState: SyncConnectionState;
   conflictCount: number;
   trashCount: number;
+  pendingApprovalCount?: number;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   searchInputRef: RefObject<HTMLInputElement | null>;
@@ -59,6 +68,7 @@ export function AppShell({
   connectionState,
   conflictCount,
   trashCount,
+  pendingApprovalCount = 0,
   searchQuery,
   onSearchChange,
   searchInputRef,
@@ -135,6 +145,19 @@ export function AppShell({
               <li>
                 <button
                   type="button"
+                  className={`nav-btn${activeSection === 'start' ? ' active' : ''}`}
+                  aria-current={activeSection === 'start' ? 'page' : undefined}
+                  onClick={() => navTo('start')}
+                >
+                  <span className="nav-left">
+                    <CheckSquare size={16} strokeWidth={1.85} aria-hidden="true" />
+                    Getting started
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   className={`nav-btn${activeSection === 'files' ? ' active' : ''}`}
                   aria-current={activeSection === 'files' ? 'page' : undefined}
                   onClick={() => navTo('files')}
@@ -144,6 +167,32 @@ export function AppShell({
                     Files
                   </span>
                   {conflictCount > 0 && <span className="nav-badge">{conflictCount}</span>}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className={`nav-btn${activeSection === 'try' ? ' active' : ''}`}
+                  aria-current={activeSection === 'try' ? 'page' : undefined}
+                  onClick={() => navTo('try')}
+                >
+                  <span className="nav-left">
+                    <Sparkles size={16} strokeWidth={1.85} aria-hidden="true" />
+                    Things to try
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className={`nav-btn${activeSection === 'tools' ? ' active' : ''}`}
+                  aria-current={activeSection === 'tools' ? 'page' : undefined}
+                  onClick={() => navTo('tools')}
+                >
+                  <span className="nav-left">
+                    <Wrench size={16} strokeWidth={1.85} aria-hidden="true" />
+                    Tools
+                  </span>
                 </button>
               </li>
               <li>
@@ -188,8 +237,22 @@ export function AppShell({
               </li>
             </ul>
 
-            <span className="nav-section-label">Connections</span>
+            <span className="nav-section-label">Sharing &amp; Devices</span>
             <ul className="nav-list">
+              <li>
+                <button
+                  type="button"
+                  className={`nav-btn${activeSection === 'sharing' ? ' active' : ''}`}
+                  aria-current={activeSection === 'sharing' ? 'page' : undefined}
+                  onClick={() => navTo('sharing')}
+                >
+                  <span className="nav-left">
+                    <Share2 size={16} strokeWidth={1.85} aria-hidden="true" />
+                    Sharing
+                  </span>
+                  {pendingApprovalCount > 0 && <span className="nav-badge">{pendingApprovalCount}</span>}
+                </button>
+              </li>
               <li>
                 <button
                   type="button"
@@ -464,6 +527,39 @@ export function AppShell({
               </button>
             </div>
             <ul className="nav-list">
+              <li>
+                <button type="button" className="nav-btn" onClick={() => navTo('start')}>
+                  <span className="nav-left">
+                    <CheckSquare size={16} strokeWidth={1.85} aria-hidden="true" />
+                    Getting started
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button type="button" className="nav-btn" onClick={() => navTo('sharing')}>
+                  <span className="nav-left">
+                    <Share2 size={16} strokeWidth={1.85} aria-hidden="true" />
+                    Sharing
+                  </span>
+                  {pendingApprovalCount > 0 && <span className="nav-badge">{pendingApprovalCount}</span>}
+                </button>
+              </li>
+              <li>
+                <button type="button" className="nav-btn" onClick={() => navTo('try')}>
+                  <span className="nav-left">
+                    <Sparkles size={16} strokeWidth={1.85} aria-hidden="true" />
+                    Things to try
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button type="button" className="nav-btn" onClick={() => navTo('tools')}>
+                  <span className="nav-left">
+                    <Wrench size={16} strokeWidth={1.85} aria-hidden="true" />
+                    Tools
+                  </span>
+                </button>
+              </li>
               <li>
                 <button type="button" className="nav-btn" onClick={() => navTo('history')}>
                   <span className="nav-left">

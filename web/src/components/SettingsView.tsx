@@ -13,11 +13,12 @@ import {
   api,
   HealthResponse,
   HubSettings,
+  SessionRecord,
   User,
   UserWithGrants,
 } from '../api/client';
 import { ThemePreference } from '../hooks/useTheme';
-import { formatBytes, normalizePath } from '../utils/format';
+import { formatBytes, formatRelativeTime, normalizePath } from '../utils/format';
 import { StatusChip } from './StatusChip';
 
 type SettingsTab = 'appearance' | 'storage' | 'members' | 'about';
@@ -40,13 +41,44 @@ export function SettingsView({
   const isAdmin = user.role === 'admin';
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
 
-  // Password change state
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [pwSaving, setPwSaving] = useState(false);
-  const [pwError, setPwError] = useState<string | null>(null);
-  const [pwNotice, setPwNotice] = useState<string | null>(null);
+  // Web sessions state (passwordless auth)
+  const [sessions, setSessions] = useState<SessionRecord[]>([]);
+  const [currentSessionId, setCurrentSessionId] = useState('');
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [sessionsNotice, setSessionsNotice] = useState<string | null>(null);
+
+  const loadSessions = useCallback(async () => {
+    setSessionsLoading(true);
+    setSessionsError(null);
+    try {
+      const res = await api.listSessions();
+      setSessions((res.sessions ?? []).filter((s) => !s.revoked_at));
+      setCurrentSessionId(res.current_session_id ?? '');
+    } catch (err) {
+      setSessionsError(err instanceof Error ? err.message : 'Could not load active sessions.');
+    } finally {
+      setSessionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'appearance') {
+      void loadSessions();
+    }
+  }, [activeTab, loadSessions]);
+
+  async function handleRevokeSession(id: string) {
+    setSessionsError(null);
+    setSessionsNotice(null);
+    try {
+      await api.revokeSession(id);
+      setSessionsNotice('Session revoked immediately.');
+      await loadSessions();
+    } catch (err) {
+      setSessionsError(err instanceof Error ? err.message : 'Could not revoke session.');
+    }
+  }
 
   // Admin hub settings state
   const [hubSettings, setHubSettings] = useState<HubSettings | null>(null);
@@ -115,39 +147,6 @@ export function SettingsView({
       void loadMembers();
     }
   }, [activeTab, isAdmin, loadAdminSettings, loadMembers]);
-
-  async function handleChangePassword(e: FormEvent) {
-    e.preventDefault();
-    setPwError(null);
-    setPwNotice(null);
-    if (!currentPassword) {
-      setPwError('Enter your current password.');
-      return;
-    }
-    if (newPassword.length < 12) {
-      setPwError('New password must be at least 12 characters.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPwError('New password and confirmation do not match.');
-      return;
-    }
-    setPwSaving(true);
-    try {
-      await api.changePassword({
-        current_password: currentPassword,
-        new_password: newPassword,
-      });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setPwNotice('Password updated. All other browser sessions were signed out.');
-    } catch (err) {
-      setPwError(err instanceof Error ? err.message : 'Failed to change password.');
-    } finally {
-      setPwSaving(false);
-    }
-  }
 
   async function handleSaveHubSettings(e: FormEvent) {
     e.preventDefault();
@@ -323,81 +322,70 @@ export function SettingsView({
 
               <div className="paper-sheet">
                 <div className="sheet-header">
-                  <h2 className="sheet-title">Account &amp; Password</h2>
+                  <h2 className="sheet-title">Active Web Sessions</h2>
                   <span className="mono-num">
                     @{user.username} · {user.role}
                   </span>
                 </div>
                 <div className="sheet-body">
-                  {pwNotice && (
+                  <p className="banner-text" style={{ marginBottom: 12 }}>
+                    Onno uses passwordless single-use links (<code>onno open</code> and phone QR codes). Revoke any browser session immediately below.
+                  </p>
+                  {sessionsNotice && (
                     <div className="banner banner-info" role="status">
                       <div className="banner-body">
-                        <span className="banner-title">{pwNotice}</span>
+                        <span className="banner-title">{sessionsNotice}</span>
                       </div>
                     </div>
                   )}
-                  {pwError && (
+                  {sessionsError && (
                     <div className="banner banner-error" role="alert">
                       <div className="banner-body">
-                        <span className="banner-title">{pwError}</span>
+                        <span className="banner-title">{sessionsError}</span>
                       </div>
                     </div>
                   )}
-
-                  <form onSubmit={handleChangePassword} className="auth-form" noValidate>
-                    <div className="field">
-                      <label className="field-label" htmlFor="pw-current">
-                        Current password
-                      </label>
-                      <input
-                        id="pw-current"
-                        className="input"
-                        type="password"
-                        autoComplete="current-password"
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        required
-                      />
+                  {sessionsLoading ? (
+                    <div className="skeleton-line" style={{ height: 40 }} />
+                  ) : sessions.length === 0 ? (
+                    <p className="caption">No active browser sessions.</p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Session</th>
+                            <th>Opened</th>
+                            <th>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sessions.map((s) => (
+                            <tr key={s.id}>
+                              <td>
+                                <strong>{s.label || 'Browser session'}</strong>
+                                {s.id === currentSessionId && (
+                                  <span className="chip chip-synced" style={{ marginLeft: 8 }}>
+                                    This browser
+                                  </span>
+                                )}
+                              </td>
+                              <td className="caption">{formatRelativeTime(s.created_at)}</td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn btn-danger btn-sm"
+                                  onClick={() => void handleRevokeSession(s.id)}
+                                >
+                                  Revoke
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
-
-                    <div className="form-grid-2">
-                      <div className="field">
-                        <label className="field-label" htmlFor="pw-new">
-                          New password (min 12 chars)
-                        </label>
-                        <input
-                          id="pw-new"
-                          className="input"
-                          type="password"
-                          autoComplete="new-password"
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          required
-                        />
-                      </div>
-
-                      <div className="field">
-                        <label className="field-label" htmlFor="pw-confirm">
-                          Confirm new password
-                        </label>
-                        <input
-                          id="pw-confirm"
-                          className="input"
-                          type="password"
-                          autoComplete="new-password"
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <button type="submit" className="btn btn-primary" disabled={pwSaving}>
-                        {pwSaving ? 'Updating password…' : 'Update password'}
-                      </button>
-                    </div>
-                  </form>
+                  )}
                 </div>
               </div>
             </>

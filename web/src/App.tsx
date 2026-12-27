@@ -14,13 +14,16 @@ import {
 } from './api/client';
 import { AppShell, NavSection } from './components/AppShell';
 import { AuthMode, AuthScreens } from './components/AuthScreens';
+import { ChecklistView, RelativeUploadFile } from './components/ChecklistView';
 import { CreateKind, CreateModal } from './components/CreateModal';
 import { DevicesAgentsView } from './components/DevicesAgentsView';
+import { ThingsToTryView, ToolsView } from './components/ExploreTabs';
 import { FilePreview } from './components/FilePreview';
 import { FilesBrowser } from './components/FilesBrowser';
 import { HistoryView } from './components/HistoryView';
 import { IgnoredView } from './components/IgnoredView';
 import { SettingsView } from './components/SettingsView';
+import { SharingView } from './components/SharingView';
 import { TokensView } from './components/TokensView';
 import { TrashView } from './components/TrashView';
 import { UploadJob, UploadTray } from './components/UploadTray';
@@ -47,7 +50,8 @@ export function App() {
   });
 
   // Workspace state
-  const [activeSection, setActiveSection] = useState<NavSection>('files');
+  const [activeSection, setActiveSection] = useState<NavSection>('start');
+  const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
   const [currentPath, setCurrentPath] = useState<string>('/');
   const [entries, setEntries] = useState<EntryMeta[]>([]);
   const [entriesLoading, setEntriesLoading] = useState(false);
@@ -83,6 +87,28 @@ export function App() {
       const h = await api.getHealth();
       setHealth(h);
 
+      // Auto-redeem single-use login link (?login_code=...) from `onno open` or phone QR code.
+      const params = new URLSearchParams(window.location.search);
+      const loginCode = params.get('login_code');
+      if (loginCode) {
+        try {
+          const redeemed = await api.redeemLoginLink(loginCode);
+          setUser(redeemed.user);
+          params.delete('login_code');
+          const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
+          window.history.replaceState({}, '', cleanUrl);
+          setBootState('ready');
+          return;
+        } catch {
+          params.delete('login_code');
+          window.history.replaceState({}, '', window.location.pathname);
+          setSessionState(null, null);
+          setUser(null);
+          setBootState('ready');
+          return;
+        }
+      }
+
       if (h.setup_required) {
         setUser(null);
         setBootState('ready');
@@ -91,13 +117,14 @@ export function App() {
 
       // Probe authenticated endpoint to check if session cookie is active
       try {
-        await api.listEntries('/', undefined, 1);
+        const status = await api.getOnboardingStatus();
+        setPendingApprovalCount(status.pending_approvals ?? 0);
         const stored = getStoredUser();
         setUser(
           stored ?? {
             id: 'session',
-            username: 'member',
-            role: 'member',
+            username: 'owner',
+            role: status.is_owner ? 'admin' : 'member',
             created_at: new Date().toISOString(),
           },
         );
@@ -338,6 +365,27 @@ export function App() {
     [loadDirectory],
   );
 
+  const enqueueRelativeUploads = useCallback(
+    async (items: RelativeUploadFile[], baseFolder: string) => {
+      const createdDirs = new Set<string>();
+      for (const item of items) {
+        const rel = item.relativePath.replace(/^\/+/, '');
+        const lastSlash = rel.lastIndexOf('/');
+        let folder = normalizePath(baseFolder);
+        if (lastSlash > 0) {
+          const subDir = rel.slice(0, lastSlash);
+          folder = joinPath(baseFolder, subDir);
+          if (!createdDirs.has(folder)) {
+            createdDirs.add(folder);
+            await api.createFolder(folder).catch(() => {});
+          }
+        }
+        enqueueUploads([item.file], folder);
+      }
+    },
+    [enqueueUploads],
+  );
+
   const handlePauseUpload = useCallback((id: string) => {
     const h = uploadControls.current.get(id);
     if (!h) return;
@@ -480,6 +528,7 @@ export function App() {
         connectionState={connectionState}
         conflictCount={conflictCount}
         trashCount={trashCount}
+        pendingApprovalCount={pendingApprovalCount}
         searchQuery={searchQuery}
         onSearchChange={(q) => {
           setSearchQuery(q);
@@ -517,7 +566,20 @@ export function App() {
           </div>
         )}
 
-        {activeSection === 'files' && selectedFile ? (
+        {activeSection === 'start' ? (
+          <ChecklistView
+            onUploadFilesWithPaths={(items) => void enqueueRelativeUploads(items, currentPath)}
+            onGoToSharing={() => setActiveSection('sharing')}
+            onGoToFiles={() => setActiveSection('files')}
+            onGoToTools={() => setActiveSection('tools')}
+          />
+        ) : activeSection === 'sharing' ? (
+          <SharingView onPendingCountChange={setPendingApprovalCount} />
+        ) : activeSection === 'try' ? (
+          <ThingsToTryView />
+        ) : activeSection === 'tools' ? (
+          <ToolsView />
+        ) : activeSection === 'files' && selectedFile ? (
           <FilePreview
             entry={selectedFile}
             initialRevision={previewRevision}
