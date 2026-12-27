@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -10,6 +11,7 @@ const __dirname = path.dirname(__filename);
 export const WEB_DIR = path.resolve(__dirname, '..');
 export const REPO_DIR = path.resolve(WEB_DIR, '..');
 export const SCREENSHOT_DIR = path.join(WEB_DIR, 'test-results', 't09-screenshots');
+export const T10_SCREENSHOT_DIR = path.join(WEB_DIR, 'test-results', 't10-screenshots');
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -70,6 +72,85 @@ export function writeFileInDir(dir, name, content) {
 
 export function screenshotPath(name) {
   return path.join(SCREENSHOT_DIR, name);
+}
+
+export function t10ScreenshotPath(name) {
+  fs.mkdirSync(T10_SCREENSHOT_DIR, { recursive: true });
+  return path.join(T10_SCREENSHOT_DIR, name);
+}
+
+export async function apiUploadText(hubUrl, bearerToken, filePath, content, expectedRevision) {
+  const buf = Buffer.from(content, 'utf8');
+  const sha = crypto.createHash('sha256').update(buf).digest('hex');
+  const headers = {
+    Authorization: `Bearer ${bearerToken}`,
+    'Content-Type': 'application/json',
+  };
+
+  const initBody = {
+    path: filePath,
+    total_size: buf.length,
+    client_mode: 'api',
+    chunk_hashes: buf.length === 0 ? [] : [sha],
+  };
+  if (expectedRevision !== undefined) {
+    initBody.expected_revision = expectedRevision;
+  }
+
+  const initRes = await fetch(`${hubUrl}/api/v1/uploads`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(initBody),
+  });
+  if (!initRes.ok) {
+    throw new Error(`initUpload failed (${initRes.status}): ${await initRes.text()}`);
+  }
+  const initData = await initRes.json();
+
+  if ((initData.missing_chunks ?? []).includes(0)) {
+    const putRes = await fetch(
+      `${hubUrl}/api/v1/uploads/${encodeURIComponent(initData.upload_id)}/chunks/0`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${bearerToken}`,
+          'Content-Type': 'application/octet-stream',
+          'X-Chunk-SHA256': sha,
+        },
+        body: buf,
+      },
+    );
+    if (!putRes.ok) {
+      throw new Error(`putChunk failed (${putRes.status}): ${await putRes.text()}`);
+    }
+  }
+
+  const commitRes = await fetch(
+    `${hubUrl}/api/v1/uploads/${encodeURIComponent(initData.upload_id)}/commit`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    },
+  );
+  if (!commitRes.ok) {
+    throw new Error(`commitUpload failed (${commitRes.status}): ${await commitRes.text()}`);
+  }
+  return await commitRes.json();
+}
+
+export async function apiDeleteFile(hubUrl, bearerToken, filePath) {
+  const res = await fetch(`${hubUrl}/api/v1/files`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${bearerToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ path: filePath }),
+  });
+  if (!res.ok) {
+    throw new Error(`deleteFile failed (${res.status}): ${await res.text()}`);
+  }
 }
 
 export async function startHub(binPath, tempRootDir) {
