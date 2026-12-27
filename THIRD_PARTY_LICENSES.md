@@ -12,6 +12,7 @@ Onno is licensed under **Apache-2.0**. All runtime and build dependencies must b
 - `react` — MIT
 - `react-dom` — MIT
 - `lucide-react` — ISC
+- `pdfjs-dist` — Apache-2.0
 - `vite`, `@vitejs/plugin-react` — MIT
 - `typescript` — Apache-2.0
 - `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks` — MIT
