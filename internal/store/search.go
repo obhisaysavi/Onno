@@ -17,28 +17,59 @@ type SearchHit struct {
 }
 
 func upsertFTSTx(ctx context.Context, tx *sql.Tx, entryID, pathNFC, content string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM entries_fts WHERE entry_id = ?`, entryID); err != nil {
-		return fmt.Errorf("store: delete old fts row: %w", err)
+	var oldRowID int64
+	err := tx.QueryRowContext(ctx, `SELECT fts_rowid FROM fts_rowid_map WHERE entry_id = ?`, entryID).Scan(&oldRowID)
+	if err == nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM entries_fts WHERE rowid = ?`, oldRowID); err != nil {
+			return fmt.Errorf("store: delete old fts row: %w", err)
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("store: lookup fts rowid: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO entries_fts (entry_id, path_nfc, content) VALUES (?, ?, ?)`,
-		entryID, pathNFC, content); err != nil {
+	res, err := tx.ExecContext(ctx, `INSERT INTO entries_fts (entry_id, path_nfc, content) VALUES (?, ?, ?)`,
+		entryID, pathNFC, content)
+	if err != nil {
 		return fmt.Errorf("store: insert fts row: %w", err)
+	}
+	newRowID, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("store: fts last insert id: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO fts_rowid_map (entry_id, fts_rowid) VALUES (?, ?)`, entryID, newRowID); err != nil {
+		return fmt.Errorf("store: upsert fts rowid map: %w", err)
 	}
 	return nil
 }
 
 func updateFTSPathTx(ctx context.Context, tx *sql.Tx, entryID, newPathNFC string) error {
 	var existingContent string
-	err := tx.QueryRowContext(ctx, `SELECT content FROM entries_fts WHERE entry_id = ? LIMIT 1`, entryID).Scan(&existingContent)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("store: read existing fts content: %w", err)
+	var oldRowID int64
+	err := tx.QueryRowContext(ctx, `SELECT fts_rowid FROM fts_rowid_map WHERE entry_id = ?`, entryID).Scan(&oldRowID)
+	if err == nil {
+		err = tx.QueryRowContext(ctx, `SELECT content FROM entries_fts WHERE rowid = ?`, oldRowID).Scan(&existingContent)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("store: read existing fts content: %w", err)
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("store: lookup fts rowid: %w", err)
 	}
 	return upsertFTSTx(ctx, tx, entryID, newPathNFC, existingContent)
 }
 
 func deleteFTSTx(ctx context.Context, tx *sql.Tx, entryID string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM entries_fts WHERE entry_id = ?`, entryID); err != nil {
-		return fmt.Errorf("store: delete fts row: %w", err)
+	var oldRowID int64
+	err := tx.QueryRowContext(ctx, `SELECT fts_rowid FROM fts_rowid_map WHERE entry_id = ?`, entryID).Scan(&oldRowID)
+	if err == nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM entries_fts WHERE rowid = ?`, oldRowID); err != nil {
+			return fmt.Errorf("store: delete fts row: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM fts_rowid_map WHERE entry_id = ?`, entryID); err != nil {
+			return fmt.Errorf("store: delete fts rowid map: %w", err)
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("store: lookup fts rowid: %w", err)
 	}
 	return nil
 }
@@ -84,8 +115,15 @@ func (s *Store) UpsertFTSFilename(ctx context.Context, entryID, pathNFC string) 
 
 // DeleteFTS removes an entry from the FTS5 index.
 func (s *Store) DeleteFTS(ctx context.Context, entryID string) error {
-	_, err := s.writer.ExecContext(ctx, `DELETE FROM entries_fts WHERE entry_id = ?`, entryID)
-	return err
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin delete fts: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := deleteFTSTx(ctx, tx, entryID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func buildPrefixPredicate(col string, prefixesCI []string) (string, []any) {
