@@ -151,10 +151,15 @@ onno uninstall --purge-data
 
 ---
 
-## 6. Verification Status (`UNVERIFIED` Targets)
+## 6. Verification Status (Verified vs. `UNVERIFIED` Targets)
 
-Targets that cannot be executed on a single local host are tracked explicitly in `state.md`:
-- Live OS kernel mounts (Linux FUSE3, macOS loopback NFSv3, Windows WinFsp `amd64`/`arm64`)
+Verified live on real hosts/containers (details in `state.md`):
+- Windows WinFsp (`amd64`): live `O:\` drive-letter mount (PowerShell, Explorer `Shell.Application CopyHere`, `robocopy`, `vim.exe`, offline/reconnect, 10 GiB streaming with `147.50 MiB <= 256 MiB` peak OS RSS)
+- Linux FUSE3 (`amd64`): live `/dev/fuse` + `fusermount3` mount in WSL2 `Ubuntu-22.04` (read, mkdir, write, `cp`, `cat`, `ls`, rename, delete, offline uncached `EIO`, offline write + reconnect flush)
+- Docker container (`Dockerfile`): live `docker build` + `docker run` with default self-signed TLS on `:8443` and loopback healthcheck
+
+Still `UNVERIFIED` locally (tracked explicitly in `state.md`):
+- macOS loopback NFSv3 live `/sbin/mount_nfs` execution (implemented & cross-compiled; queued in CI `macos-nfs-mount` job)
 - Live macOS Gatekeeper dialog and macOS LaunchAgent / Linux systemd live reboot tests
-- Windows `arm64` runtime execution
-- Multi-arch Docker live container execution (when local Docker daemon is unavailable)
+- Windows `arm64` and Linux `arm64` runtime execution
+- External Garage / SeaweedFS live S3 server and 2 vCPU / 2 GB Linux cgroup container benchmark

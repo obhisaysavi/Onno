@@ -70,14 +70,14 @@ All 6 required end-to-end acceptance scenarios were executed against a live Onno
 
 ## 4. Honest List of `UNVERIFIED` Targets
 
-Per `AGENTS.md` and `spec/01-product.md` FR-16, every target that could not be executed live on this Windows host is explicitly recorded as **`UNVERIFIED`** (no targets weakened):
+Per `AGENTS.md` and `spec/01-product.md` FR-16, every target that has NOT yet been executed live on real hardware/CI is explicitly recorded as **`UNVERIFIED`** (no targets weakened).
+*(Note: Windows WinFsp `amd64` live drive-letter + 10 GiB `147.50 MiB` OS RSS, Linux FUSE3 `amd64` live mount + offline `EIO` in WSL2 `Ubuntu-22.04`, Linux `golang:1.24` Docker `go test -race`, and live Docker self-signed TLS container startup have since been **VERIFIED**; see `state.md`.)*
 
-1. **Constrained 2 vCPU / 2 GB RAM Linux cgroup container for Scale Benchmark**: `UNVERIFIED` locally (Docker Desktop daemon not running on host; 100,000-file / 50-client / 52.2 ops/s benchmark verified live on local Windows host with `p95 = 64.184 ms`).
-2. **Local Windows `go test -race`**: `UNVERIFIED` locally (no `gcc`/CGO toolchain installed on Windows host; enabled in `.github/workflows/ci.yml` matrix).
-3. **Linux FUSE3 live kernel mount**: `UNVERIFIED` locally (WSL2 `/dev/fuse` + `fusermount3 3.10.5` probed available; live mount not executed on host).
-4. **macOS loopback NFSv3 live mount & macOS Gatekeeper live prompt**: `UNVERIFIED` (no macOS runner on host).
-5. **Windows WinFsp `amd64` live mount**: `UNVERIFIED` (`CGO_ENABLED=0` DLL loader compiles cleanly; WinFsp runtime DLL not installed on host).
-6. **Windows WinFsp `arm64` live mount & runtime**: `UNVERIFIED` (no Windows `arm64` runner on host).
-7. **External Garage / SeaweedFS live S3 server**: `UNVERIFIED` locally (Docker Desktop daemon not running; SigV4 S3 proxy, LRU cache, and SHA-256 corruption detection verified against in-process SigV4 S3 server).
-8. **Live multi-arch Docker container build/run & live OS reboot service activation**: `UNVERIFIED` locally (Docker Desktop daemon not running; generated systemd/launchd/Windows Task XML verified in `t.TempDir()`, including `Msxml2.DOMDocument.6.0` XML validation).
-9. **Cross-OS physical LAN (Windows → Linux) & real mobile devices (iOS Safari / Android Chrome)**: `UNVERIFIED` on separate physical hardware (verified on loopback LAN with live `syncengine` clients and Playwright Chromium `390×844` mobile viewport).
+1. **Constrained 2 vCPU / 2 GB RAM Linux cgroup container for Scale Benchmark**: `UNVERIFIED` locally (100,000-file / 50-client / 52.2 ops/s benchmark verified live on local Windows host with `p95 = 64.184 ms`).
+2. **Local Windows `go test -race`**: `UNVERIFIED` locally (no `gcc`/CGO toolchain installed on Windows host; Linux `golang:1.24` `-race` verified PASS, Windows `-race` configured in `.github/workflows/ci.yml`).
+3. **macOS loopback NFSv3 live mount & macOS Gatekeeper live prompt**: `UNVERIFIED` until `macos-nfs-mount` CI job or a real macOS host runs it (cross-compiled `darwin/arm64` with `0` lint issues; `onnoBillyFS` 300 MiB O(1) range-streaming verified at `119.71 MiB <= 256 MiB` peak OS RSS).
+4. **Windows `arm64` and Linux `arm64` runtime execution**: `UNVERIFIED` (`CGO_ENABLED=0` cross-builds verified; no `arm64` host).
+5. **External Garage / SeaweedFS live S3 server**: `UNVERIFIED` locally (SigV4 S3 proxy, LRU cache, and SHA-256 corruption detection verified against in-process SigV4 S3 server).
+6. **Live OS reboot service activation (systemd / launchd / Windows Task Scheduler)**: `UNVERIFIED` locally (generated unit/plist/XML verified in `t.TempDir()`, including `Msxml2.DOMDocument.6.0` XML validation).
+7. **Cross-OS physical LAN (Windows → Linux) & real mobile devices (iOS Safari / Android Chrome)**: `UNVERIFIED` on separate physical hardware (verified on loopback LAN with live `syncengine` clients and Playwright Chromium `390×844` mobile viewport).
+8. **Remote GitHub Actions CI run logs**: `UNVERIFIED` locally until observed on GitHub (`avirooppal/Onno` is private and `gh` CLI is not installed locally).

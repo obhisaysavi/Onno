@@ -293,7 +293,10 @@ func mapLinuxErr(err error) syscall.Errno {
 	if err == nil {
 		return 0
 	}
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrOfflineUncached) {
+	if errors.Is(err, ErrOfflineUncached) {
+		return syscall.EIO
+	}
+	if errors.Is(err, os.ErrNotExist) {
 		return syscall.ENOENT
 	}
 	if errors.Is(err, os.ErrExist) {
@@ -315,10 +318,20 @@ func mapLinuxErr(err error) syscall.Errno {
 	if strings.Contains(msg, "not_empty") || strings.Contains(msg, "not empty") {
 		return syscall.ENOTEMPTY
 	}
-	if strings.Contains(msg, "offline") {
+	return syscall.EIO
+}
+
+// mapLinuxLookupErr maps Stat/Lookup errors: an unknown path while offline returns ENOENT
+// so POSIX O_CREAT can create new offline files, while known uncached files still resolve via
+// lookupOfflineKnownMeta and fail with EIO on Read.
+func mapLinuxLookupErr(err error) syscall.Errno {
+	if err == nil {
+		return 0
+	}
+	if errors.Is(err, ErrOfflineUncached) || strings.Contains(strings.ToLower(err.Error()), "offline") {
 		return syscall.ENOENT
 	}
-	return syscall.EIO
+	return mapLinuxErr(err)
 }
 
 func (n *linuxFuseNode) Getattr(ctx context.Context, fh gofusefs.FileHandle, out *fuse.AttrOut) syscall.Errno {
@@ -346,7 +359,7 @@ func (n *linuxFuseNode) Getattr(ctx context.Context, fh gofusefs.FileHandle, out
 			n.state.fillAttr(&out.Attr, &drive.EntryMeta{PathNFC: n.relPath, IsDir: false, Size: max(h.stagedSize(), 0), UpdatedAt: time.Now()}, n.relPath)
 			return 0
 		}
-		return mapLinuxErr(err)
+		return mapLinuxLookupErr(err)
 	}
 	n.state.fillAttr(&out.Attr, meta, n.relPath)
 	return 0
@@ -396,7 +409,7 @@ func (n *linuxFuseNode) Lookup(ctx context.Context, name string, out *fuse.Entry
 		h, hasWriter := n.state.openWriters[cp]
 		n.state.mu.Unlock()
 		if !hasWriter {
-			return nil, mapLinuxErr(err)
+			return nil, mapLinuxLookupErr(err)
 		}
 		meta = &drive.EntryMeta{PathNFC: cp, IsDir: false, Size: max(h.stagedSize(), 0), UpdatedAt: time.Now()}
 	}

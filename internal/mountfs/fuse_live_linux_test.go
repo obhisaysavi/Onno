@@ -5,12 +5,14 @@ package mountfs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -31,8 +33,10 @@ func TestLinuxFUSE3LiveMountOperations(t *testing.T) {
 	eng, _ := hub.connectDevice("linux-fuse3", &offline)
 	verifyEng, _ := hub.connectDevice("linux-verifier", nil)
 
-	// Seed a file on the hub before mounting.
+	// Seed files on the hub before mounting: one will be read online (cached),
+	// one will stay uncached to test offline EIO.
 	uploadHelper(t, verifyEng, "/welcome.txt", []byte("hello from linux fuse3 hub\n"), nil)
+	uploadHelper(t, verifyEng, "/uncached.txt", []byte("never cached before offline\n"), nil)
 
 	mountpoint := filepath.Join(t.TempDir(), "mnt")
 	stateDir := filepath.Join(t.TempDir(), "state")
@@ -128,8 +132,21 @@ func TestLinuxFUSE3LiveMountOperations(t *testing.T) {
 		}
 	}
 
-	// 5. Offline write + reconnect flush.
+	// List root while online so /uncached.txt metadata is known, without reading its body.
+	if _, err := os.ReadDir(mountpoint); err != nil {
+		t.Fatalf("readdir mountpoint before offline: %v", err)
+	}
+
+	// 5. Offline uncached read MUST return EIO (not ENOENT), while cached read & offline write succeed.
 	offline.Store(true)
+	if _, err := os.ReadFile(filepath.Join(mountpoint, "uncached.txt")); err == nil {
+		t.Fatalf("expected offline uncached read to fail with EIO, got nil")
+	} else if !errors.Is(err, syscall.EIO) {
+		t.Fatalf("expected syscall.EIO for offline uncached read, got: %v", err)
+	}
+	if cachedBytes, err := os.ReadFile(filepath.Join(mountpoint, "welcome.txt")); err != nil || string(cachedBytes) != "hello from linux fuse3 hub\n" {
+		t.Fatalf("expected cached offline read of welcome.txt to succeed, err=%v got=%q", err, string(cachedBytes))
+	}
 	offlineFile := filepath.Join(subDir, "offline-edit.txt")
 	if err := os.WriteFile(offlineFile, []byte("written while offline on linux\n"), 0o644); err != nil {
 		t.Fatalf("offline write failed: %v", err)
