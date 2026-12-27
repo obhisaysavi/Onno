@@ -156,6 +156,7 @@ test('T-09 end-to-end: setup, auth, files browser, upload, search, keyboard, the
       await page.locator('body').click({ position: { x: 10, y: 10 } });
       await page.keyboard.press('Backspace');
       await expect(page.getByRole('heading', { name: /Home/ })).toBeVisible();
+      await expect(page.getByText('research/')).toBeVisible();
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
       await expect(page.getByRole('heading', { name: /research/ })).toBeVisible();

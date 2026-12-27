@@ -106,3 +106,74 @@ export function NoSearchMatchesIllustration() {
     </svg>
   );
 }
+
+export function EmptyTrashIllustration() {
+  return (
+    <svg width="120" height="100" viewBox="0 0 120 100" fill="none" aria-hidden="true">
+      {/* Tidy crumb-free plate */}
+      <ellipse
+        cx="60"
+        cy="66"
+        rx="42"
+        ry="15"
+        fill="var(--bg-surface)"
+        stroke="var(--ink-primary)"
+        strokeWidth="2.5"
+      />
+      <ellipse
+        cx="60"
+        cy="66"
+        rx="28"
+        ry="9"
+        fill="var(--bg-canvas)"
+        stroke="var(--border-soft)"
+        strokeWidth="2"
+      />
+      {/* Two tiny sparkles */}
+      <path
+        d="M40 34 L40 44 M35 39 L45 39"
+        stroke="var(--crust-accent)"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M82 26 L82 34 M78 30 L86 30"
+        stroke="var(--crust-accent)"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      <circle cx="62" cy="40" r="2.2" fill="var(--ink-primary)" />
+    </svg>
+  );
+}
+
+export function ConflictToastIllustration() {
+  return (
+    <svg width="120" height="100" viewBox="0 0 120 100" fill="none" aria-hidden="true">
+      {/* Left toast slice */}
+      <path
+        d="M14 68 L14 42 C14 34 22 28 34 28 C46 28 52 34 52 42 L52 68 Z"
+        fill="var(--bg-canvas)"
+        stroke="var(--ink-primary)"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+      {/* Right offset toast slice */}
+      <path
+        d="M68 74 L68 48 C68 40 76 34 88 34 C100 34 106 40 106 48 L106 74 Z"
+        fill="var(--bg-surface)"
+        stroke="var(--conflict-border)"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+      {/* Dashed bridge between slices */}
+      <path
+        d="M52 52 L68 56"
+        stroke="var(--crust-accent)"
+        strokeWidth="2.5"
+        strokeDasharray="4 4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}

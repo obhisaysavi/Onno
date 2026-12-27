@@ -62,6 +62,61 @@ export interface ConflictListResponse {
   next_cursor?: string;
 }
 
+export interface RevisionMeta {
+  id: string;
+  entry_id: string;
+  revision: number;
+  parent_rev_id?: string;
+  merge_parent_rev_id?: string;
+  size: number;
+  sha256: string;
+  mime_type: string;
+  author_type: 'person' | 'agent' | string;
+  author_name: string;
+  device_name?: string;
+  created_at: string;
+}
+
+export interface HistoryResponse {
+  entry_id: string;
+  path_nfc: string;
+  revisions: RevisionMeta[];
+  next_cursor?: string;
+}
+
+export interface RestoreFileRequest {
+  entry_id?: string;
+  path?: string;
+  target_revision?: number;
+  expected_revision?: number;
+  target_path?: string;
+}
+
+export interface TrashEntry extends EntryMeta {
+  deleted_at: string;
+}
+
+export interface TrashListResponse {
+  entries: TrashEntry[];
+  next_cursor?: string;
+}
+
+export interface ChangesResponse {
+  instance_id: string;
+  latest_change_id: number;
+  changes: ChangeEvent[];
+  has_more: boolean;
+}
+
+export interface ConflictDetails {
+  current_revision?: number;
+  current_sha256?: string;
+  author?: string;
+  updated_at?: string;
+  diff?: string;
+  diff_truncated?: boolean;
+}
+
 export interface InitUploadResponse {
   upload_id: string;
   chunk_size: number;
@@ -75,6 +130,7 @@ export interface ChangeEvent {
   path_nfc: string;
   event_type: string;
   revision?: number;
+  created_at?: string;
 }
 
 export class ApiError extends Error {
@@ -88,6 +144,27 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
     this.details = details;
+  }
+}
+
+export class ConflictError extends ApiError {
+  currentRevision?: number;
+  currentSha256?: string;
+  author?: string;
+  updatedAt?: string;
+  diff?: string;
+  diffTruncated: boolean;
+
+  constructor(message: string, details?: ConflictDetails) {
+    super(409, 'conflict', message, details as Record<string, unknown> | undefined);
+    this.name = 'ConflictError';
+    this.currentRevision =
+      typeof details?.current_revision === 'number' ? details.current_revision : undefined;
+    this.currentSha256 = typeof details?.current_sha256 === 'string' ? details.current_sha256 : undefined;
+    this.author = typeof details?.author === 'string' ? details.author : undefined;
+    this.updatedAt = typeof details?.updated_at === 'string' ? details.updated_at : undefined;
+    this.diff = typeof details?.diff === 'string' ? details.diff : undefined;
+    this.diffTruncated = Boolean(details?.diff_truncated);
   }
 }
 
@@ -184,10 +261,27 @@ async function requestJSON<T>(
     } catch {
       // non-JSON error body
     }
+    if (res.status === 409) {
+      throw new ConflictError(message, details as ConflictDetails | undefined);
+    }
     throw new ApiError(res.status, code, message, details);
   }
 
   return (await res.json()) as T;
+}
+
+function buildFileQuery(opts: {
+  path?: string;
+  entryId?: string;
+  revision?: number;
+  download?: boolean;
+}): string {
+  const qs = new URLSearchParams();
+  if (opts.path) qs.set('path', opts.path);
+  if (opts.entryId) qs.set('entry_id', opts.entryId);
+  if (opts.revision && opts.revision > 0) qs.set('revision', String(opts.revision));
+  if (opts.download) qs.set('download', '1');
+  return qs.toString();
 }
 
 export const api = {
@@ -259,6 +353,97 @@ export const api = {
     return requestJSON<ConflictListResponse>(`/api/v1/conflicts?${qs.toString()}`);
   },
 
+  resolveConflict: (entryId: string) =>
+    requestJSON<EntryMeta>(`/api/v1/conflicts/${encodeURIComponent(entryId)}/resolve`, {
+      method: 'POST',
+    }),
+
+  getFileMeta: (opts: { path?: string; entryId?: string }) => {
+    const qs = buildFileQuery(opts);
+    return requestJSON<EntryMeta>(`/api/v1/files/meta?${qs}`);
+  },
+
+  fileDownloadUrl: (opts: { path?: string; entryId?: string; revision?: number; download?: boolean }) => {
+    const qs = buildFileQuery({ ...opts, download: opts.download ?? true });
+    return `/api/v1/files/content?${qs}`;
+  },
+
+  fileContentUrl: (opts: { path?: string; entryId?: string; revision?: number }) => {
+    const qs = buildFileQuery(opts);
+    return `/api/v1/files/content?${qs}`;
+  },
+
+  getFileContentText: async (opts: {
+    path?: string;
+    entryId?: string;
+    revision?: number;
+    signal?: AbortSignal;
+  }): Promise<string> => {
+    const qs = buildFileQuery(opts);
+    const res = await fetch(`/api/v1/files/content?${qs}`, {
+      credentials: 'same-origin',
+      signal: opts.signal,
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, 'content_fetch_failed', `Failed to load file (${res.status})`);
+    }
+    return await res.text();
+  },
+
+  getFileContentBuffer: async (opts: {
+    path?: string;
+    entryId?: string;
+    revision?: number;
+    signal?: AbortSignal;
+  }): Promise<ArrayBuffer> => {
+    const qs = buildFileQuery(opts);
+    const res = await fetch(`/api/v1/files/content?${qs}`, {
+      credentials: 'same-origin',
+      signal: opts.signal,
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, 'content_fetch_failed', `Failed to load file (${res.status})`);
+    }
+    return await res.arrayBuffer();
+  },
+
+  getFileHistory: (opts: { path?: string; entryId?: string; cursor?: string; limit?: number }) => {
+    const qs = new URLSearchParams({ limit: String(opts.limit ?? 50) });
+    if (opts.path) qs.set('path', opts.path);
+    if (opts.entryId) qs.set('entry_id', opts.entryId);
+    if (opts.cursor) qs.set('cursor', opts.cursor);
+    return requestJSON<HistoryResponse>(`/api/v1/files/history?${qs.toString()}`);
+  },
+
+  restoreFile: (req: RestoreFileRequest) =>
+    requestJSON<EntryMeta>('/api/v1/files/restore', {
+      method: 'POST',
+      body: req,
+    }),
+
+  listTrash: (cursor?: string, limit = 100) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (cursor) qs.set('cursor', cursor);
+    return requestJSON<TrashListResponse>(`/api/v1/trash?${qs.toString()}`);
+  },
+
+  deleteTrashEntry: (entryId: string) =>
+    requestJSON<{ deleted: boolean; entry_id: string }>(
+      `/api/v1/trash/${encodeURIComponent(entryId)}`,
+      { method: 'DELETE' },
+    ),
+
+  emptyTrash: () =>
+    requestJSON<{ emptied: boolean; deleted_count: number }>('/api/v1/trash/empty', {
+      method: 'POST',
+    }),
+
+  listChanges: (since?: number, limit = 50) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (since !== undefined) qs.set('since', String(since));
+    return requestJSON<ChangesResponse>(`/api/v1/changes?${qs.toString()}`);
+  },
+
   listTrashCount: async (): Promise<number> => {
     const res = await requestJSON<{ entries?: unknown[] }>('/api/v1/trash?limit=100');
     return res.entries?.length ?? 0;
@@ -296,10 +481,11 @@ export async function uploadFileChunked(opts: {
   file: Blob;
   createOnly?: boolean;
   expectedRevision?: number;
+  forceConflictCopy?: boolean;
   controller: ChunkedUploadController;
   onProgress?: (p: ChunkedUploadProgress) => void;
 }): Promise<EntryMeta> {
-  const { path, file, createOnly, expectedRevision, controller, onProgress } = opts;
+  const { path, file, createOnly, expectedRevision, forceConflictCopy, controller, onProgress } = opts;
   const totalSize = file.size;
   const chunkCount = totalSize === 0 ? 0 : Math.ceil(totalSize / CHUNK_SIZE);
 
@@ -328,6 +514,9 @@ export async function uploadFileChunked(opts: {
     initBody.create_only = true;
   } else if (expectedRevision !== undefined) {
     initBody.expected_revision = expectedRevision;
+  }
+  if (forceConflictCopy) {
+    initBody.force_conflict_copy = true;
   }
 
   const initRes = await requestJSON<InitUploadResponse>('/api/v1/uploads', {
@@ -417,6 +606,30 @@ export async function uploadFileChunked(opts: {
   });
 
   return committed;
+}
+
+export async function saveTextFile(opts: {
+  path: string;
+  content: string;
+  expectedRevision?: number;
+  forceConflictCopy?: boolean;
+  signal?: AbortSignal;
+}): Promise<EntryMeta> {
+  const blob = new Blob([opts.content], { type: 'text/plain; charset=utf-8' });
+  const ac = new AbortController();
+  const signal = opts.signal ?? ac.signal;
+  return uploadFileChunked({
+    path: opts.path,
+    file: blob,
+    expectedRevision: opts.expectedRevision,
+    forceConflictCopy: opts.forceConflictCopy,
+    controller: {
+      isPaused: () => false,
+      isCancelled: () => signal.aborted,
+      waitWhilePaused: async () => {},
+      signal,
+    },
+  });
 }
 
 export type SyncConnectionState = 'synced' | 'syncing' | 'offline';

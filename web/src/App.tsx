@@ -15,11 +15,14 @@ import {
 import { AppShell } from './components/AppShell';
 import { AuthMode, AuthScreens } from './components/AuthScreens';
 import { CreateKind, CreateModal } from './components/CreateModal';
+import { FilePreview } from './components/FilePreview';
 import { FilesBrowser } from './components/FilesBrowser';
+import { HistoryView } from './components/HistoryView';
 import { NavSection, SectionStub } from './components/SectionStub';
+import { TrashView } from './components/TrashView';
 import { UploadJob, UploadTray } from './components/UploadTray';
 import { useTheme } from './hooks/useTheme';
-import { joinPath, normalizePath } from './utils/format';
+import { joinPath, normalizePath, parentPath } from './utils/format';
 
 interface UploadControlHandle {
   paused: boolean;
@@ -56,9 +59,13 @@ export function App() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
-  // Modals & Uploads
+  // Modals, Preview & Uploads
   const [createKind, setCreateKind] = useState<CreateKind | null>(null);
-  const [selectedNotice, setSelectedNotice] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<EntryMeta | null>(null);
+  const [previewRevision, setPreviewRevision] = useState<number | undefined>(undefined);
+  const [compareRevision, setCompareRevision] = useState<number | undefined>(undefined);
+  const [historyTarget, setHistoryTarget] = useState<EntryMeta | null>(null);
+  const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
   const [uploadJobs, setUploadJobs] = useState<UploadJob[]>([]);
 
   const uploadControls = useRef<Map<string, UploadControlHandle>>(new Map());
@@ -455,14 +462,29 @@ export function App() {
 
       <AppShell
         activeSection={activeSection}
-        onSelectSection={setActiveSection}
+        onSelectSection={(sec) => {
+          setActiveSection(sec);
+          if (sec === 'files') {
+            setSelectedFile(null);
+            setPreviewRevision(undefined);
+          } else if (sec === 'history') {
+            setHistoryTarget(null);
+          }
+          setWorkspaceNotice(null);
+        }}
         user={user}
         hubVersion={health?.version}
         connectionState={connectionState}
         conflictCount={conflictCount}
         trashCount={trashCount}
         searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
+        onSearchChange={(q) => {
+          setSearchQuery(q);
+          if (q.trim()) {
+            setSelectedFile(null);
+            setPreviewRevision(undefined);
+          }
+        }}
         searchInputRef={searchInputRef}
         resolvedTheme={resolvedTheme}
         onToggleTheme={toggleTheme}
@@ -474,24 +496,62 @@ export function App() {
             setUser(null);
             setEntries([]);
             setCurrentPath('/');
+            setSelectedFile(null);
+            setHistoryTarget(null);
           });
         }}
       >
-        {selectedNotice && (
+        {workspaceNotice && (
           <div className="banner banner-info" role="status">
             <div className="banner-body">
               <div>
-                <span className="banner-title">File preview</span>
-                <p className="banner-text">{selectedNotice}</p>
+                <span className="banner-title">{workspaceNotice}</span>
               </div>
             </div>
-            <button type="button" className="btn btn-sm" onClick={() => setSelectedNotice(null)}>
+            <button type="button" className="btn btn-sm" onClick={() => setWorkspaceNotice(null)}>
               Dismiss
             </button>
           </div>
         )}
 
-        {activeSection === 'files' ? (
+        {activeSection === 'files' && selectedFile ? (
+          <FilePreview
+            entry={selectedFile}
+            initialRevision={previewRevision}
+            initialCompareRevision={compareRevision}
+            onBackToFolder={(folderPath) => {
+              setSelectedFile(null);
+              setPreviewRevision(undefined);
+              setCompareRevision(undefined);
+              setCurrentPath(normalizePath(folderPath));
+              void loadDirectory(folderPath);
+            }}
+            onOpenHistory={(entry) => {
+              setCompareRevision(undefined);
+              setHistoryTarget(entry);
+              setActiveSection('history');
+            }}
+            onEntryUpdated={(updated) => {
+              setSelectedFile(updated);
+              void loadDirectory(currentPath);
+            }}
+            onEntryDeleted={(deleted) => {
+              setSelectedFile(null);
+              setPreviewRevision(undefined);
+              setCompareRevision(undefined);
+              setWorkspaceNotice(`Moved ${deleted.name} to Trash.`);
+              const folder = parentPath(deleted.path_nfc);
+              setCurrentPath(folder);
+              void loadDirectory(folder);
+            }}
+            onOpenFile={(nextEntry, notice) => {
+              setSelectedFile(nextEntry);
+              setPreviewRevision(undefined);
+              setCompareRevision(undefined);
+              if (notice) setWorkspaceNotice(notice);
+            }}
+          />
+        ) : activeSection === 'files' ? (
           <FilesBrowser
             currentPath={currentPath}
             entries={entries}
@@ -507,7 +567,7 @@ export function App() {
             onNavigate={(nextPath) => {
               setCurrentPath(normalizePath(nextPath));
               setSearchQuery('');
-              setSelectedNotice(null);
+              setWorkspaceNotice(null);
             }}
             onRetry={() => void loadDirectory(currentPath)}
             onOpenNewFolder={() => setCreateKind('folder')}
@@ -515,9 +575,62 @@ export function App() {
             onDropFiles={(files) => enqueueUploads(files, currentPath)}
             onClearSearch={() => setSearchQuery('')}
             onSelectFile={(entry) => {
-              setSelectedNotice(
-                `Selected ${entry.name} (Rev ${entry.revision}). Full document preview, editor, and diff view arrive in ticket T-10.`,
-              );
+              setSelectedFile(entry);
+              setPreviewRevision(undefined);
+              setCompareRevision(undefined);
+              setWorkspaceNotice(null);
+            }}
+          />
+        ) : activeSection === 'history' ? (
+          <HistoryView
+            targetEntry={historyTarget}
+            onBackToFiles={() => {
+              setHistoryTarget(null);
+              setActiveSection('files');
+            }}
+            onPreviewRevision={(entry, rev) => {
+              setSelectedFile(entry);
+              setPreviewRevision(rev);
+              setCompareRevision(undefined);
+              setActiveSection('files');
+            }}
+            onCompareRevision={(entry, rev) => {
+              setSelectedFile(entry);
+              setPreviewRevision(undefined);
+              setCompareRevision(rev);
+              setActiveSection('files');
+            }}
+            onRestored={(updated) => {
+              setSelectedFile(updated);
+              setPreviewRevision(undefined);
+              setCompareRevision(undefined);
+              setHistoryTarget(null);
+              setActiveSection('files');
+              setWorkspaceNotice(`Restored ${updated.name} as Rev ${updated.revision}.`);
+              void loadDirectory(parentPath(updated.path_nfc));
+            }}
+            onOpenFilePath={(path) => {
+              void api
+                .getFileMeta({ path })
+                .then((meta) => {
+                  setSelectedFile(meta);
+                  setPreviewRevision(undefined);
+                  setActiveSection('files');
+                })
+                .catch(() => {
+                  setWorkspaceNotice(`Could not open ${path}. It may have been moved or deleted.`);
+                });
+            }}
+          />
+        ) : activeSection === 'trash' ? (
+          <TrashView
+            isAdmin={user.role === 'admin'}
+            onTrashChanged={() => {
+              void api.listTrashCount().then(setTrashCount).catch(() => {});
+              void loadDirectory(currentPath);
+            }}
+            onRestoredEntry={(restored) => {
+              setWorkspaceNotice(`Restored ${restored.path_nfc} from Trash.`);
             }}
           />
         ) : (
