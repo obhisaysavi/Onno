@@ -15,9 +15,43 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
+
+type winProcessMemoryCounters struct {
+	CB                         uint32
+	PageFaultCount             uint32
+	PeakWorkingSetSize         uintptr
+	WorkingSetSize             uintptr
+	QuotaPeakPagedPoolUsage    uintptr
+	QuotaPagedPoolUsage        uintptr
+	QuotaPeakNonPagedPoolUsage uintptr
+	QuotaNonPagedPoolUsage     uintptr
+	PagefileUsage              uintptr
+	PeakPagefileUsage          uintptr
+}
+
+var (
+	winPsapiDLL             = syscall.NewLazyDLL("psapi.dll")
+	winGetProcessMemoryInfo = winPsapiDLL.NewProc("GetProcessMemoryInfo")
+)
+
+func winProcessRSSBytes() (workingSet, peakWorkingSet uint64, err error) {
+	h, err := syscall.GetCurrentProcess()
+	if err != nil {
+		return 0, 0, err
+	}
+	var pmc winProcessMemoryCounters
+	pmc.CB = uint32(unsafe.Sizeof(pmc))
+	r1, _, callErr := winGetProcessMemoryInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&pmc)), uintptr(pmc.CB))
+	if r1 == 0 {
+		return 0, 0, callErr
+	}
+	return uint64(pmc.WorkingSetSize), uint64(pmc.PeakWorkingSetSize), nil
+}
 
 func findFreeDriveLetter(t *testing.T) string {
 	t.Helper()
@@ -332,7 +366,42 @@ func TestWinFspLive10GBStreamingThroughDriveLetter(t *testing.T) {
 
 	const totalSize int64 = 10 * 1024 * 1024 * 1024 // 10 GiB = 10,737,418,240 bytes
 	const bufSize = 4 * 1024 * 1024                 // 4 MiB chunks
+	const maxAllowedOSRSSBytes uint64 = 256 * 1024 * 1024
 	mountedPath := filepath.Join(driveLetter+`\`, "big-10gb.bin")
+
+	// Sample OS process RSS (WorkingSetSize & PeakWorkingSetSize via psapi.dll GetProcessMemoryInfo)
+	// continuously throughout the 10 GiB write+upload and readback.
+	var sampledMaxWorkingSet atomic.Uint64
+	rssStop := make(chan struct{})
+	rssDone := make(chan struct{})
+	go func() {
+		defer close(rssDone)
+		ticker := time.NewTicker(250 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			if ws, _, err := winProcessRSSBytes(); err == nil {
+				for {
+					prev := sampledMaxWorkingSet.Load()
+					if ws <= prev || sampledMaxWorkingSet.CompareAndSwap(prev, ws) {
+						break
+					}
+				}
+			}
+			select {
+			case <-rssStop:
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	defer func() {
+		select {
+		case <-rssStop:
+		default:
+			close(rssStop)
+		}
+		<-rssDone
+	}()
 
 	// 1. Stream 10 GiB directly to the mounted drive letter (O:\big-10gb.bin).
 	startWrite := time.Now()
@@ -386,8 +455,27 @@ func TestWinFspLive10GBStreamingThroughDriveLetter(t *testing.T) {
 		t.Fatalf("10 GiB readback via %s mismatch: bytes=%d sha=%s want=%s", driveLetter, gotBytes, gotSHA, wantSHA)
 	}
 
+	close(rssStop)
+	<-rssDone
+
+	wsBytes, peakWSBytes, err := winProcessRSSBytes()
+	if err != nil || peakWSBytes == 0 {
+		t.Fatalf("GetProcessMemoryInfo failed: ws=%d peak=%d err=%v", wsBytes, peakWSBytes, err)
+	}
+	sampledPeakWS := sampledMaxWorkingSet.Load()
+
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
-	t.Logf("10 GiB readback via %s completed in %s (HeapAlloc=%.2f MiB)",
-		driveLetter, readDur.Round(time.Millisecond), float64(ms.HeapAlloc)/(1024*1024))
+	t.Logf("10 GiB readback via %s completed in %s (OS PeakWorkingSetSize=%.2f MiB, SampledPeakWorkingSet=%.2f MiB, CurrentWorkingSet=%.2f MiB, HeapAlloc=%.2f MiB)",
+		driveLetter,
+		readDur.Round(time.Millisecond),
+		float64(peakWSBytes)/(1024*1024),
+		float64(sampledPeakWS)/(1024*1024),
+		float64(wsBytes)/(1024*1024),
+		float64(ms.HeapAlloc)/(1024*1024))
+
+	if peakWSBytes > maxAllowedOSRSSBytes {
+		t.Fatalf("OS PeakWorkingSetSize %.2f MiB exceeded 256 MiB spec ceiling (%.2f MiB)",
+			float64(peakWSBytes)/(1024*1024), float64(maxAllowedOSRSSBytes)/(1024*1024))
+	}
 }
