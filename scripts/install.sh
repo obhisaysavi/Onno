@@ -66,13 +66,13 @@ esac
 
 if [ -z "$ONNO_RELEASE_URL" ]; then
   if [ "$ONNO_VERSION" = "latest" ]; then
-    ONNO_RELEASE_URL="https://github.com/avirooppal/Onno/releases/latest/download"
+    ONNO_RELEASE_URL="https://github.com/obhisaysavi/Onno/releases/latest/download"
   else
     case "$ONNO_VERSION" in
       v*) TAG="$ONNO_VERSION" ;;
       *)  TAG="v$ONNO_VERSION" ;;
     esac
-    ONNO_RELEASE_URL="https://github.com/avirooppal/Onno/releases/download/$TAG"
+    ONNO_RELEASE_URL="https://github.com/obhisaysavi/Onno/releases/download/$TAG"
   fi
 fi
 

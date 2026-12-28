@@ -36,10 +36,10 @@ if ([string]::IsNullOrWhiteSpace($Arch)) {
 
 if ([string]::IsNullOrWhiteSpace($ReleaseUrl)) {
     if ($Version -eq "latest") {
-        $ReleaseUrl = "https://github.com/avirooppal/Onno/releases/latest/download"
+        $ReleaseUrl = "https://github.com/obhisaysavi/Onno/releases/latest/download"
     } else {
         $tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" }
-        $ReleaseUrl = "https://github.com/avirooppal/Onno/releases/download/$tag"
+        $ReleaseUrl = "https://github.com/obhisaysavi/Onno/releases/download/$tag"
     }
 }
 

@@ -169,7 +169,7 @@ func (s *Server) handleOnboardingStatus(w http.ResponseWriter, r *http.Request) 
 	sharing := s.SharingStatusSnapshot(r.Context())
 	promptURL := strings.TrimRight(sharing.LocalURL, "/") + "/prompt.md"
 	promptLine := fmt.Sprintf("Read %s and follow it to connect to Onno.", promptURL)
-	publicPromptLine := "Read https://raw.githubusercontent.com/avirooppal/Onno/main/prompt.md and follow it to connect to Onno."
+	publicPromptLine := "Read https://raw.githubusercontent.com/obhisaysavi/Onno/main/prompt.md and follow it to connect to Onno."
 
 	resp := map[string]any{
 		"host_name":          sharing.HostName,

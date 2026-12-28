@@ -261,11 +261,11 @@ func BuildJoinCommands(hubURL, code, pin string) (winCmd, unixCmd string) {
 		joinArgs += fmt.Sprintf(" --pin %s", strings.TrimSpace(pin))
 	}
 	winCmd = fmt.Sprintf(
-		`if (-not (Get-Command onno -ErrorAction SilentlyContinue)) { irm https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.ps1 | iex }; onno %s`,
+		`if (-not (Get-Command onno -ErrorAction SilentlyContinue)) { irm https://raw.githubusercontent.com/obhisaysavi/Onno/main/scripts/install.ps1 | iex }; onno %s`,
 		joinArgs,
 	)
 	unixCmd = fmt.Sprintf(
-		`command -v onno >/dev/null 2>&1 || (curl -fsSL https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.sh | sh); onno %s`,
+		`command -v onno >/dev/null 2>&1 || (curl -fsSL https://raw.githubusercontent.com/obhisaysavi/Onno/main/scripts/install.sh | sh); onno %s`,
 		joinArgs,
 	)
 	return winCmd, unixCmd

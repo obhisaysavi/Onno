@@ -24,7 +24,7 @@ import (
 )
 
 // DefaultReleaseBaseURL is the default GitHub Releases download prefix for Onno binaries.
-const DefaultReleaseBaseURL = "https://github.com/avirooppal/Onno/releases/latest/download"
+const DefaultReleaseBaseURL = "https://github.com/obhisaysavi/Onno/releases/latest/download"
 
 // ErrChecksumMismatch is returned when the downloaded binary's SHA-256 does not match SHA256SUMS.
 var ErrChecksumMismatch = errors.New("updater: SHA-256 checksum mismatch (binary not replaced)")
@@ -394,7 +394,7 @@ func resolveReleaseBaseURL(baseURL, version string) string {
 		if !strings.HasPrefix(ver, "v") {
 			ver = "v" + ver
 		}
-		return "https://github.com/avirooppal/Onno/releases/download/" + ver
+		return "https://github.com/obhisaysavi/Onno/releases/download/" + ver
 	}
 	return DefaultReleaseBaseURL
 }

@@ -12,7 +12,7 @@ Every installer verifies the downloaded binary's SHA-256 digest against `SHA256S
 
 ### Linux & macOS (`amd64`, `arm64`)
 ```sh
-curl -fsSL https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/obhisaysavi/Onno/main/scripts/install.sh | sh
 ```
 Optional flags:
 - `--with-mount-deps`: installs `fuse3` on Linux (macOS uses built-in loopback NFSv3 with zero extra dependencies).
@@ -21,7 +21,7 @@ Optional flags:
 
 ### Windows (`amd64`, `arm64`)
 ```powershell
-irm https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/obhisaysavi/Onno/main/scripts/install.ps1 | iex
 ```
 Or download `scripts/install.ps1` and run:
 ```powershell

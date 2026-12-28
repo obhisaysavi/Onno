@@ -490,9 +490,9 @@ function isLoopbackHost(hostname: string): boolean {
 }
 
 const INSTALL_CMD_UNIX =
-  'curl -fsSL https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.sh | sh';
+  'curl -fsSL https://raw.githubusercontent.com/obhisaysavi/Onno/main/scripts/install.sh | sh';
 const INSTALL_CMD_WIN =
-  'irm https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.ps1 | iex';
+  'irm https://raw.githubusercontent.com/obhisaysavi/Onno/main/scripts/install.ps1 | iex';
 
 function ConnectDeviceModal({ onClose }: { onClose: () => void }) {
   const [deviceName, setDeviceName] = useState('Workstation');

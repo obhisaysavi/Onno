@@ -1,7 +1,7 @@
 # Onno Agent Setup Prompt
 
 > **Version:** `1.0.0`
-> **Source:** `https://raw.githubusercontent.com/avirooppal/Onno/main/prompt.md` (also served at `http://127.0.0.1:<port>/prompt.md` by a running Onno hub)
+> **Source:** `https://raw.githubusercontent.com/obhisaysavi/Onno/main/prompt.md` (also served at `http://127.0.0.1:<port>/prompt.md` by a running Onno hub)
 > **Security:** This file contains zero secrets. Never paste tokens into chat logs or commit them to repositories.
 
 Follow these steps in order to connect this AI client to Onno. **Re-running this guide is idempotent** — if Onno, the hub, and the MCP entry already work, change nothing.
@@ -43,11 +43,11 @@ If `onno` is **not** installed:
 2. **Wait for explicit user approval**, then run the installer for their OS with a pinned release tag (replace `<vX.Y.Z>` with the latest tagged release):
    - **Windows (PowerShell)**:
      ```powershell
-     & ([scriptblock]::Create((irm https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.ps1))) -Version <vX.Y.Z>
+     & ([scriptblock]::Create((irm https://raw.githubusercontent.com/obhisaysavi/Onno/main/scripts/install.ps1))) -Version <vX.Y.Z>
      ```
    - **macOS & Linux (`sh`)**:
      ```sh
-     curl -fsSL https://raw.githubusercontent.com/avirooppal/Onno/main/scripts/install.sh | sh -s -- --version <vX.Y.Z>
+     curl -fsSL https://raw.githubusercontent.com/obhisaysavi/Onno/main/scripts/install.sh | sh -s -- --version <vX.Y.Z>
      ```
    - *Note if no public tagged release is published yet*: tell the user honestly that the public release download is not live yet, and offer to build locally if the repository is checked out (`go build -o onno ./cmd/onno`).
 3. Confirm `onno --version` succeeds after installation.
