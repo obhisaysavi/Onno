@@ -321,13 +321,15 @@ func (s *Store) DecideJoinInvite(ctx context.Context, id, newStatus, issuedToken
 	if err != nil {
 		return JoinInvite{}, err
 	}
-	if inv.Status != JoinStatusPendingApproval {
+	canDecide := inv.Status == JoinStatusPendingApproval ||
+		(newStatus == JoinStatusRejected && inv.Status == JoinStatusPendingClaim)
+	if !canDecide {
 		return JoinInvite{}, ErrAlreadyUsed
 	}
 	res, err := tx.ExecContext(ctx,
 		`UPDATE join_invites SET status = ?, issued_token_id = ?, decided_at = ?
 		 WHERE id = ? AND status = ?`,
-		newStatus, issuedTokenID, formatTime(now), id, JoinStatusPendingApproval,
+		newStatus, issuedTokenID, formatTime(now), id, inv.Status,
 	)
 	if err != nil {
 		return JoinInvite{}, fmt.Errorf("store: update decide join invite: %w", err)

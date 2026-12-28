@@ -700,8 +700,8 @@ export function App() {
               void api.listTrashCount().then(setTrashCount).catch(() => {});
               void loadDirectory(currentPath);
             }}
-            onRestoredEntry={(restored) => {
-              setWorkspaceNotice(`Restored ${restored.path_nfc} from Trash.`);
+            onRestoredEntry={() => {
+              // TrashView renders its own restoration banner; avoid duplicate toasts.
             }}
           />
         ) : activeSection === 'devices' ? (

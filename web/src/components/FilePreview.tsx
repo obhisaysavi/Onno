@@ -282,6 +282,25 @@ export function FilePreview({
   };
 
   const handleCompareConflict = async () => {
+    // If this is a conflict copy (e.g. foo.conflict-owner-20261228-181454.md), compare against sibling foo.md first.
+    if (entry.is_conflict) {
+      const siblingPath = entry.path_nfc.replace(/\.conflict-[^/.]+(?=\.[^/.]+$|$)/, '');
+      if (siblingPath && siblingPath !== entry.path_nfc) {
+        try {
+          const siblingText = await api.getFileContentText({ path: siblingPath });
+          const siblingName = siblingPath.split('/').pop() || siblingPath;
+          setCompareDiffLines(computeLineDiff(siblingText, contentText));
+          setCompareLabel({
+            base: `${siblingName} (Original)`,
+            target: `${entry.name} (Conflict copy)`,
+          });
+          setActiveTab('diff');
+          return;
+        } catch {
+          // Fall back to previous revision if original sibling was moved or deleted.
+        }
+      }
+    }
     const prevRev = revisions.find((r) => r.revision < entry.revision);
     if (!prevRev) {
       setCompareDiffLines(computeLineDiff('', contentText));

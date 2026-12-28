@@ -103,6 +103,9 @@ export function AppShell({
   })();
 
   const navTo = (section: NavSection) => {
+    if (section !== 'files' && searchQuery) {
+      onSearchChange('');
+    }
     onSelectSection(section);
     setMoreOpen(false);
   };

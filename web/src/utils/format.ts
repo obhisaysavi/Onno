@@ -29,6 +29,20 @@ export function formatRelativeTime(iso: string): string {
   return date.toLocaleDateString();
 }
 
+export function formatTimeUntil(iso: string): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  const diffSec = Math.floor((date.getTime() - Date.now()) / 1000);
+  if (diffSec <= 0) return 'Expired';
+  if (diffSec < 60) return 'in <1m';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `in ${diffMin}m`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 48) return `in ${diffHr}h`;
+  return `in ${Math.round(diffHr / 24)}d`;
+}
+
 export function normalizePath(p: string): string {
   const cleaned = p.replace(/\\/g, '/').replace(/\/+/g, '/').trim();
   if (!cleaned || cleaned === '/') return '/';

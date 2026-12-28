@@ -381,8 +381,11 @@ func runInvite(args []string, stdout, stderr io.Writer) int {
 		_ = enc.Encode(resp)
 		return 0
 	}
-	_, _ = fmt.Fprintf(stdout, "Invite created for %s (single-use, expires in 24 hours, requires host approval).\n\n", *name)
-	_, _ = fmt.Fprintf(stdout, "Windows (PowerShell):\n  %v\n\n", resp["windows_command"])
+	_, _ = fmt.Fprintf(stdout, "Invite created for %s (single-use, expires in 24 hours, requires host approval).\n", *name)
+	if warn, ok := resp["warning"].(string); ok && strings.TrimSpace(warn) != "" {
+		_, _ = fmt.Fprintf(stderr, "Warning: %s\n", warn)
+	}
+	_, _ = fmt.Fprintf(stdout, "\nWindows (PowerShell):\n  %v\n\n", resp["windows_command"])
 	_, _ = fmt.Fprintf(stdout, "macOS & Linux:\n  %v\n", resp["unix_command"])
 	return 0
 }

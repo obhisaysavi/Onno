@@ -306,8 +306,11 @@ func LoadConfig(path string, kc KeychainStore) (*Config, error) {
 	return &cfg, nil
 }
 
-// DefaultConfigPath returns ~/.onno/client.json (or $ONNO_DATA_DIR/client.json).
+// DefaultConfigPath returns $ONNO_CONFIG when set, else $ONNO_DATA_DIR/client.json or ~/.onno/client.json.
 func DefaultConfigPath() string {
+	if env := strings.TrimSpace(os.Getenv("ONNO_CONFIG")); env != "" {
+		return env
+	}
 	return filepath.Join(defaultClientDir(), "client.json")
 }
 

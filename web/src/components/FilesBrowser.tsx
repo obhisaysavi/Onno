@@ -314,6 +314,11 @@ export function FilesBrowser({
                 {entry.is_dir ? '/' : ''}
               </span>
               <span className="file-sub">
+                {isSearching && (
+                  <span className="mono-num" style={{ marginRight: 6, opacity: 0.85 }}>
+                    {parentPath(entry.path_nfc)}
+                  </span>
+                )}
                 {snippet
                   ? renderHighlightedSnippet(snippet, searchQuery)
                   : getEntrySubtitle(entry, uploadJob)}
@@ -355,22 +360,39 @@ export function FilesBrowser({
       <div className="page-header">
         <div>
           <nav className="breadcrumbs" aria-label="Breadcrumb">
-            {crumbs.map((c, idx) => (
-              <span key={c.path} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                {idx > 0 && <span aria-hidden="true">/</span>}
-                {idx === crumbs.length - 1 ? (
-                  <span aria-current="page">{c.label}</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="breadcrumb-btn"
-                    onClick={() => onNavigate(c.path)}
-                  >
-                    {c.label}
-                  </button>
-                )}
+            {isSearching ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  className="breadcrumb-btn"
+                  onClick={() => {
+                    onClearSearch();
+                    onNavigate('/');
+                  }}
+                >
+                  Home
+                </button>
+                <span aria-hidden="true">/</span>
+                <span aria-current="page">Search results</span>
               </span>
-            ))}
+            ) : (
+              crumbs.map((c, idx) => (
+                <span key={c.path} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {idx > 0 && <span aria-hidden="true">/</span>}
+                  {idx === crumbs.length - 1 ? (
+                    <span aria-current="page">{c.label}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="breadcrumb-btn"
+                      onClick={() => onNavigate(c.path)}
+                    >
+                      {c.label}
+                    </button>
+                  )}
+                </span>
+              ))
+            )}
           </nav>
 
           <h1 className="page-title">

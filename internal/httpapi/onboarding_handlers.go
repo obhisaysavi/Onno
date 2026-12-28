@@ -276,18 +276,29 @@ func (s *Server) handleCreateJoinInvite(w http.ResponseWriter, r *http.Request) 
 	}
 	sharing := s.SharingStatusSnapshot(r.Context())
 	targetURL := sharing.LocalURL
+	warning := ""
 	if len(sharing.ShareURLs) > 0 {
 		targetURL = sharing.ShareURLs[0]
+	} else {
+		warning = "Sharing is currently off (loopback only). Turn on sharing (e.g. 'onno share lan' or 'onno share tailscale') before sending this invite to another PC."
 	}
-	winCmd, unixCmd := BuildJoinCommands(targetURL, created.Code, sharing.TLSFingerprintSHA256)
-	writeJSON(w, http.StatusCreated, map[string]any{
+	pin := ""
+	if strings.HasPrefix(strings.ToLower(targetURL), "https://") {
+		pin = sharing.TLSFingerprintSHA256
+	}
+	winCmd, unixCmd := BuildJoinCommands(targetURL, created.Code, pin)
+	payload := map[string]any{
 		"invite":          created.Invite,
 		"code":            created.Code,
 		"hub_url":         targetURL,
-		"pin":             sharing.TLSFingerprintSHA256,
+		"pin":             pin,
 		"windows_command": winCmd,
 		"unix_command":    unixCmd,
-	})
+	}
+	if warning != "" {
+		payload["warning"] = warning
+	}
+	writeJSON(w, http.StatusCreated, payload)
 }
 
 func (s *Server) handleInspectJoinInvite(w http.ResponseWriter, r *http.Request) {

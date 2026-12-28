@@ -70,7 +70,7 @@ onno mount O:                    # virtual drive (WinFsp / FUSE3 / macOS NFSv3)
 - **Single static binary (`CGO_ENABLED=0`):** Go + embedded React Web UI + pure-Go SQLite WAL + content-addressed 4 MiB chunks (local disk or S3).
 - **Zero-loss edits:** 3-way line auto-merge, conflict copies on overlap, full version history, and recoverable Trash.
 - **Two UIs, one hub:** Full **Host UI** for the owner (Files, Sharing, Approvals, Phone QR, Devices & Agents, Settings) and a clean **Shared UI** for joined PCs scoped strictly to their granted folders.
-- **First-class AI agents (MCP):** 11 folder-scoped tools over stdio (`onno mcp`) or Streamable HTTP (`/mcp`), with revision conflict diffs and prompt-injection warnings.
+- **First-class AI agents (MCP):** 12 folder-scoped tools over stdio (`onno mcp`) or Streamable HTTP (`/mcp`), with revision conflict diffs and prompt-injection warnings.
 - **Private by default:** Loopback-only until you enable sharing (`lan` with pinned TLS, `tailscale`, or `domain` with automatic Let's Encrypt).
 
 ---

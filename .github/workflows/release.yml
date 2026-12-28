@@ -1,16 +1,18 @@
 name: Release Build
 
-# Manual trigger only — never auto-publishes without explicit approval.
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version tag (e.g. v0.1.0)"
+        description: "Release version tag (e.g. v0.1.1)"
         required: true
-        default: "0.1.0-rc1"
+        default: "0.1.1-rc1"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-binaries:
@@ -25,21 +27,39 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+            echo "tag=v${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Install web dependencies
         working-directory: web
         run: npm ci
       - name: Licence check
         run: node scripts/check-licenses.mjs
       - name: Build all 6 OS/arch targets & SHA256SUMS
-        run: node scripts/build-release.mjs --version "${{ inputs.version }}" --out-dir dist/release
+        run: node scripts/build-release.mjs --version "${{ steps.ver.outputs.version }}" --out-dir dist/release
       - name: Verify SHA256SUMS
         working-directory: dist/release
         run: sha256sum -c SHA256SUMS
-      - name: Upload release artifacts (staging only, not published)
+      - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: onno-release-${{ inputs.version }}
+          name: onno-release-${{ steps.ver.outputs.version }}
           path: dist/release/
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.ver.outputs.tag }}" dist/release/* \
+            --title "Onno ${{ steps.ver.outputs.tag }}" \
+            --generate-notes
 
   build-docker-multiarch:
     runs-on: ubuntu-latest
@@ -54,4 +74,4 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: false
           build-args: |
-            VERSION=${{ inputs.version }}
+            VERSION=${{ github.event_name == 'push' && github.ref_name || inputs.version }}

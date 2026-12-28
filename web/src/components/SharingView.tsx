@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Bot,
   Check,
   Copy,
   Edit3,
@@ -24,7 +25,7 @@ import {
   SharingStatusResponse,
   TokenRecord,
 } from '../api/client';
-import { formatRelativeTime } from '../utils/format';
+import { formatRelativeTime, formatTimeUntil } from '../utils/format';
 import { QrCode } from './QrCode';
 
 interface SharingViewProps {
@@ -262,6 +263,7 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
   }
 
   const pendingApprovals = invites.filter((i) => i.status === 'pending_approval');
+  const pendingClaims = invites.filter((i) => i.status === 'pending_claim');
 
   return (
     <section aria-labelledby="sharing-heading">
@@ -362,6 +364,45 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
         </div>
       )}
 
+      {/* Pending Unclaimed Invites */}
+      {pendingClaims.length > 0 && (
+        <div className="paper-sheet" style={{ padding: 20, marginBottom: 20 }}>
+          <div className="checklist-card-head" style={{ marginBottom: 10 }}>
+            <div>
+              <span className="mono-label">Pending invites</span>
+              <p className="caption" style={{ margin: '4px 0 0' }}>
+                Created invite codes waiting for someone to run <code>onno join</code>.
+              </p>
+            </div>
+            <span className="mono-label">{pendingClaims.length} pending</span>
+          </div>
+          <div className="approval-list">
+            {pendingClaims.map((inv) => (
+              <div key={inv.id} className="approval-row">
+                <div>
+                  <p className="heading-sm" style={{ margin: 0 }}>
+                    {inv.name}
+                  </p>
+                  <p className="caption" style={{ margin: '4px 0 0' }}>
+                    Access: {inv.grants.map((g) => `${g.path_prefix} (${g.mode})`).join(', ')}
+                    {' · '}Expires {formatTimeUntil(inv.expires_at)}
+                  </p>
+                </div>
+                <div className="inline-actions">
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => void handleDecision(inv.id, false)}
+                  >
+                    Cancel invite
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Turn on Sharing */}
       <form className="paper-sheet" style={{ padding: 22, marginBottom: 20 }} onSubmit={handleSaveSharing}>
         <div className="checklist-card-head" style={{ marginBottom: 14 }}>
@@ -454,7 +495,11 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
           <span className="caption mono-ui">
             Terminal mirror: <code>onno share {selectedMode}</code>
           </span>
-          <button type="submit" className="btn btn-primary" disabled={savingSharing}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={savingSharing || (selectedMode === 'off' && (sharing?.mode === 'off' || !sharing))}
+          >
             {savingSharing ? 'Saving...' : selectedMode === 'off' ? 'Turn sharing off' : 'Save sharing setting'}
           </button>
         </div>
@@ -492,7 +537,11 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
                   <tr key={t.id}>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Laptop size={15} aria-hidden="true" />
+                        {t.actor_type === 'agent' ? (
+                          <Bot size={15} aria-hidden="true" />
+                        ) : (
+                          <Laptop size={15} aria-hidden="true" />
+                        )}
                         <span className={t.actor_type === 'agent' ? 'stamp stamp-agent' : 'stamp stamp-human'}>
                           {t.label || t.actor_name}
                         </span>
