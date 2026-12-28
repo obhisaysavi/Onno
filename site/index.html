@@ -85,26 +85,39 @@ button{font-family:inherit}
 .hint.gone{opacity:0}
 
 /* ---------- Intro ---------- */
-.intro{padding:52px 24px 0; text-align:center}
-.intro-row{display:flex; align-items:center; gap:16px; max-width:860px; margin:0 auto}
-.intro-row .rule{flex:1; height:1px}
-.intro-row .rule.l{background:linear-gradient(90deg,transparent,var(--hairline))}
-.intro-row .rule.r{background:linear-gradient(90deg,var(--hairline),transparent)}
-.avatars{display:flex; align-items:center}
-.av{
-  width:22px; height:22px; border-radius:50%; flex:0 0 22px; margin-left:-6px;
-  border:2px solid #fff; box-shadow:0 0 0 1px var(--hairline);
-  background-image:url("assets/avatars.webp"); background-size:200% 200%;
-  animation:pop .55s var(--ease) both;
+.intro{padding:44px 24px 0; text-align:center}
+.float-logo-stage{
+  position:relative; display:flex; align-items:center; justify-content:center;
+  gap:22px; max-width:860px; margin:0 auto; perspective:700px;
 }
-.av:first-child{margin-left:0}
-.av.a1{background-position:0 0; animation-delay:.05s}
-.av.a2{background-position:100% 0; animation-delay:.13s}
-.av.a3{background-position:0 100%; animation-delay:.21s}
-.av.a4{background-position:100% 100%; animation-delay:.29s}
-@keyframes pop{from{transform:scale(0); opacity:0} to{transform:scale(1); opacity:1}}
-.intro-row .vdiv{width:1px; height:20px; background:var(--hairline)}
-.intro-row .tag{font-size:17px; color:var(--muted); white-space:nowrap}
+.float-logo-stage .rule{flex:1; height:1px}
+.float-logo-stage .rule.l{background:linear-gradient(90deg,transparent,var(--hairline))}
+.float-logo-stage .rule.r{background:linear-gradient(90deg,var(--hairline),transparent)}
+.float-logo-wrap{
+  position:relative; width:88px; height:84px; flex:0 0 88px;
+  display:grid; place-items:center; cursor:pointer; user-select:none;
+  transform-style:preserve-3d; will-change:transform;
+}
+.float-logo-shadow{
+  position:absolute; bottom:-2px; left:50%; width:54px; height:11px;
+  border-radius:50%; background:radial-gradient(ellipse at center,rgba(20,22,28,.22),transparent 72%);
+  transform:translateX(-50%); pointer-events:none; will-change:transform,opacity;
+}
+.float-logo-card{
+  position:relative; width:74px; height:68px; overflow:hidden; border-radius:18px;
+  background:#fff; box-shadow:0 10px 26px rgba(20,22,28,.12), 0 0 0 1px rgba(20,22,28,.07);
+  transform-style:preserve-3d; will-change:transform;
+}
+.float-logo-card img{
+  position:absolute; left:50%; top:50%; width:152px; height:152px;
+  transform:translate(-49.6%,-51%); pointer-events:none; display:block;
+}
+.float-logo-glint{
+  position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.55),transparent 62%);
+  opacity:0; transition:opacity .25s var(--ease);
+}
+.float-logo-wrap:hover .float-logo-glint{opacity:1}
 .headline{
   margin:30px auto 0; font-family:var(--serif); font-weight:340; font-optical-sizing:auto;
   font-size:clamp(40px,4.7vw,68px); line-height:.92; letter-spacing:-0.045em;
@@ -324,14 +337,16 @@ button{font-family:inherit}
   </header>
 
   <!-- Intro -->
-  <section class="intro">
-    <div class="intro-row">
+  <section class="intro" id="intro">
+    <div class="float-logo-stage">
       <span class="rule l" aria-hidden="true"></span>
-      <span class="avatars" aria-hidden="true">
-        <span class="av a1"></span><span class="av a2"></span><span class="av a3"></span><span class="av a4"></span>
-      </span>
-      <span class="vdiv" aria-hidden="true"></span>
-      <span class="tag">One drive for people and agents</span>
+      <div class="float-logo-wrap" id="floatLogo" role="img" aria-label="Interactive floating Onno logo" tabindex="0">
+        <span class="float-logo-shadow" id="floatLogoShadow" aria-hidden="true"></span>
+        <div class="float-logo-card" id="floatLogoCard">
+          <img src="assets/onno-logo.png" alt="">
+          <span class="float-logo-glint" id="floatLogoGlint" aria-hidden="true"></span>
+        </div>
+      </div>
       <span class="rule r" aria-hidden="true"></span>
     </div>
 
@@ -832,6 +847,93 @@ const nightGL = new TearCanvas(
   heroGL.render();
   nightGL.render();
   requestAnimationFrame(tick);
+})();
+
+/* ============================= Interactive floating logo ============================= */
+(function(){
+  const wrap = document.getElementById("floatLogo");
+  const card = document.getElementById("floatLogoCard");
+  const shadow = document.getElementById("floatLogoShadow");
+  const glint = document.getElementById("floatLogoGlint");
+  if(!wrap || !card || !shadow) return;
+  if(REDUCED) return;
+
+  let tx = 0, ty = 0, rxT = 0, ryT = 0;
+  let x = 0, y = 0, rx = 0, ry = 0;
+  let popScale = 1, popVel = 0, spinZ = 0, spinVel = 0;
+  let hovering = false;
+
+  window.addEventListener("pointermove", e => {
+    const r = wrap.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    const radius = 340;
+    if(dist < radius){
+      const pull = 1 - dist / radius;
+      const nx = Math.max(-1, Math.min(1, dx / 140));
+      const ny = Math.max(-1, Math.min(1, dy / 140));
+      tx = nx * 16 * pull;
+      ty = ny * 11 * pull;
+      ryT = nx * 22 * pull;
+      rxT = -ny * 18 * pull;
+      if(glint){
+        const gx = 50 + nx * 32;
+        const gy = 50 + ny * 32;
+        glint.style.background = "radial-gradient(circle at " + gx + "% " + gy + "%,rgba(255,255,255,.65),transparent 60%)";
+      }
+      hovering = dist < 90;
+    } else {
+      tx = 0; ty = 0; rxT = 0; ryT = 0; hovering = false;
+    }
+  }, {passive: true});
+
+  window.addEventListener("pointerleave", () => {
+    tx = 0; ty = 0; rxT = 0; ryT = 0; hovering = false;
+  });
+
+  function triggerPop(){
+    popVel += 0.14;
+    spinVel += (Math.random() > 0.5 ? 1 : -1) * 14;
+  }
+  wrap.addEventListener("pointerdown", triggerPop);
+  wrap.addEventListener("keydown", e => {
+    if(e.key === "Enter" || e.key === " "){ e.preventDefault(); triggerPop(); }
+  });
+
+  (function logoTick(){
+    const t = nowSec();
+    const bobY = Math.sin(t * 2.1) * 4.5;
+    const bobRot = Math.sin(t * 1.35) * 2.2;
+
+    x += (tx - x) * 0.11;
+    y += (ty - y) * 0.11;
+    rx += (rxT - rx) * 0.12;
+    ry += (ryT - ry) * 0.12;
+
+    // Elastic spring for click pop + wiggle
+    const targetScale = hovering ? 1.07 : 1.0;
+    popVel += (targetScale - popScale) * 0.18;
+    popVel *= 0.72;
+    popScale += popVel;
+
+    spinVel += (0 - spinZ) * 0.14;
+    spinVel *= 0.78;
+    spinZ += spinVel;
+
+    card.style.transform =
+      "translate3d(" + x.toFixed(2) + "px," + (y + bobY).toFixed(2) + "px,0) " +
+      "rotateX(" + rx.toFixed(2) + "deg) rotateY(" + ry.toFixed(2) + "deg) " +
+      "rotateZ(" + (bobRot + spinZ).toFixed(2) + "deg) scale(" + popScale.toFixed(3) + ")";
+
+    const shadowScale = Math.max(0.68, 1 - (bobY + y) * 0.018);
+    shadow.style.transform = "translateX(calc(-50% + " + (x * 0.65).toFixed(2) + "px)) scale(" + shadowScale.toFixed(3) + ")";
+    shadow.style.opacity = String(Math.max(0.35, Math.min(0.95, shadowScale * 0.85)));
+
+    requestAnimationFrame(logoTick);
+  })();
 })();
 
 /* ============================= Copy prompt ============================= */
