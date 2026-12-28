@@ -21,6 +21,7 @@ import (
 
 	"github.com/onno-drive/onno/internal/blobs"
 	"github.com/onno-drive/onno/internal/drive"
+	"github.com/onno-drive/onno/internal/syncengine"
 )
 
 type cliClient struct {
@@ -30,26 +31,52 @@ type cliClient struct {
 }
 
 func newCLIClient(rawURL, rawToken string) (*cliClient, error) {
+	return newCLIClientWithConfig(rawURL, rawToken, "")
+}
+
+func newCLIClientWithConfig(rawURL, rawToken, configPath string) (*cliClient, error) {
 	u := strings.TrimSpace(rawURL)
 	if u == "" {
 		u = strings.TrimSpace(os.Getenv("ONNO_URL"))
 	}
-	if u == "" {
-		return nil, fmt.Errorf("hub URL required (set ONNO_URL or --url)")
-	}
-	u = strings.TrimRight(u, "/")
-
 	tok := strings.TrimSpace(rawToken)
 	if tok == "" {
 		tok = strings.TrimSpace(os.Getenv("ONNO_TOKEN"))
 	}
+	pin := ""
+	if u == "" || tok == "" {
+		cfgPath := strings.TrimSpace(configPath)
+		if cfgPath == "" {
+			cfgPath = syncengine.DefaultConfigPath()
+		}
+		if cfg, err := syncengine.LoadConfig(cfgPath, nil); err == nil {
+			if u == "" {
+				u = strings.TrimSpace(cfg.HubURL)
+			}
+			if tok == "" {
+				tok = strings.TrimSpace(cfg.BearerToken)
+			}
+			pin = cfg.PinSHA256
+		}
+	}
+	if u == "" {
+		return nil, fmt.Errorf("hub URL required (run `onno setup`, or set ONNO_URL / --url)")
+	}
+	u = strings.TrimRight(u, "/")
 	if tok == "" {
-		return nil, fmt.Errorf("bearer token required (set ONNO_TOKEN or --token)")
+		return nil, fmt.Errorf("bearer token required (run `onno setup`, or set ONNO_TOKEN / --token)")
+	}
+	httpClient := &http.Client{Timeout: 0} // streaming transfers have no hard overall timeout
+	if pin != "" {
+		if pinned, err := syncengine.NewPinnedHTTPClient(pin); err == nil {
+			pinned.Timeout = 0
+			httpClient = pinned
+		}
 	}
 	return &cliClient{
 		baseURL: u,
 		token:   tok,
-		http:    &http.Client{Timeout: 0}, // streaming transfers have no hard overall timeout
+		http:    httpClient,
 	}, nil
 }
 
@@ -114,14 +141,15 @@ func (c *cliClient) doJSON(method, apiPath string, payload any, dst any) error {
 func runLS(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL)")
-	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN)")
+	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL or saved config)")
+	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN or saved config)")
+	configPath := fs.String("config", "", "path to client config file (defaults to ~/.onno/client.json)")
 	asJSON := fs.Bool("json", false, "output raw JSON")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
-	client, err := newCLIClient(*rawURL, *rawToken)
+	client, err := newCLIClientWithConfig(*rawURL, *rawToken, *configPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno ls: %v\n", err)
 		return 1
@@ -174,18 +202,19 @@ func runLS(args []string, stdout, stderr io.Writer) int {
 func runGet(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("get", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL)")
-	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN)")
+	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL or saved config)")
+	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN or saved config)")
+	configPath := fs.String("config", "", "path to client config file (defaults to ~/.onno/client.json)")
 	revision := fs.Int("revision", 0, "specific revision number to fetch")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() < 1 {
-		_, _ = fmt.Fprintln(stderr, "Usage: onno get [--url <url>] [--token <tok>] [--revision <n>] <remote-path> [local-path|-]")
+		_, _ = fmt.Fprintln(stderr, "Usage: onno get [--url <url>] [--token <tok>] [--config <path>] [--revision <n>] <remote-path> [local-path|-]")
 		return 2
 	}
 
-	client, err := newCLIClient(*rawURL, *rawToken)
+	client, err := newCLIClientWithConfig(*rawURL, *rawToken, *configPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno get: %v\n", err)
 		return 1
@@ -279,8 +308,9 @@ func runGet(args []string, stdout, stderr io.Writer) int {
 func runPut(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("put", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL)")
-	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN)")
+	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL or saved config)")
+	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN or saved config)")
+	configPath := fs.String("config", "", "path to client config file (defaults to ~/.onno/client.json)")
 	createOnly := fs.Bool("create-only", false, "fail with 409 if target path already exists")
 	expectedRev := fs.Int("expected-revision", -1, "require target file to be at this revision")
 	forceConflict := fs.Bool("force-conflict-copy", false, "create a conflict copy on revision mismatch")
@@ -293,7 +323,7 @@ func runPut(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	client, err := newCLIClient(*rawURL, *rawToken)
+	client, err := newCLIClientWithConfig(*rawURL, *rawToken, *configPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno put: %v\n", err)
 		return 1
@@ -404,8 +434,9 @@ func runPut(args []string, stdout, stderr io.Writer) int {
 func runMV(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("mv", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL)")
-	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN)")
+	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL or saved config)")
+	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN or saved config)")
+	configPath := fs.String("config", "", "path to client config file (defaults to ~/.onno/client.json)")
 	expectedRev := fs.Int("expected-revision", -1, "require source file to be at this revision")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -415,7 +446,7 @@ func runMV(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	client, err := newCLIClient(*rawURL, *rawToken)
+	client, err := newCLIClientWithConfig(*rawURL, *rawToken, *configPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno mv: %v\n", err)
 		return 1
@@ -442,8 +473,9 @@ func runMV(args []string, stdout, stderr io.Writer) int {
 func runRM(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL)")
-	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN)")
+	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL or saved config)")
+	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN or saved config)")
+	configPath := fs.String("config", "", "path to client config file (defaults to ~/.onno/client.json)")
 	expectedRev := fs.Int("expected-revision", -1, "require target file to be at this revision")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -453,7 +485,7 @@ func runRM(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	client, err := newCLIClient(*rawURL, *rawToken)
+	client, err := newCLIClientWithConfig(*rawURL, *rawToken, *configPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno rm: %v\n", err)
 		return 1

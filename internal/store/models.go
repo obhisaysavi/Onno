@@ -145,6 +145,7 @@ type Invite struct {
 type Session struct {
 	ID         string     `json:"id"`
 	UserID     string     `json:"user_id"`
+	TokenID    string     `json:"token_id,omitempty"`
 	TokenHash  string     `json:"-"`
 	CSRFToken  string     `json:"-"`
 	Label      string     `json:"label,omitempty"`
@@ -159,6 +160,7 @@ type LoginLink struct {
 	ID        string     `json:"id"`
 	CodeHash  string     `json:"-"`
 	UserID    string     `json:"user_id"`
+	TokenID   string     `json:"token_id,omitempty"`
 	Purpose   string     `json:"purpose"`
 	Label     string     `json:"label,omitempty"`
 	ExpiresAt time.Time  `json:"expires_at"`

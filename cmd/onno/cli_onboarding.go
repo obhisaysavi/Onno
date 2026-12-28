@@ -201,7 +201,11 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	linkURL, err := mintLoginLink(ctx, cfg, *purpose, "CLI onno open")
+	label := "CLI onno open"
+	if cfg.Role == "joined" && cfg.DeviceName != "" {
+		label = cfg.DeviceName + " browser"
+	}
+	linkURL, err := mintLoginLink(ctx, cfg, *purpose, label)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno open: %v\n", err)
 		return 1
@@ -597,11 +601,15 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	cfgFlag := ""
+	if *configPath != syncengine.DefaultConfigPath() {
+		cfgFlag = fmt.Sprintf(" --config %q", *configPath)
+	}
 	_, _ = fmt.Fprintf(stdout, "Approved! Joined %s as %q (this PC does not run its own hub).\n", info.HostName, cfg.DeviceName)
 	_, _ = fmt.Fprintln(stdout, "What would you like to do next?")
-	_, _ = fmt.Fprintf(stdout, "  1. Sync folders:  onno sync --sync-dir %s\n", cfg.SyncDir)
-	_, _ = fmt.Fprintln(stdout, "  2. Mount drive:   onno mount <mountpoint>")
-	_, _ = fmt.Fprintf(stdout, "  3. Open web UI:   %s\n", hubURL)
+	_, _ = fmt.Fprintf(stdout, "  1. Open web UI:   onno open%s\n", cfgFlag)
+	_, _ = fmt.Fprintf(stdout, "  2. Sync folders:  onno sync%s --sync-dir %s\n", cfgFlag, cfg.SyncDir)
+	_, _ = fmt.Fprintf(stdout, "  3. Mount drive:   onno mount <mountpoint>%s\n", cfgFlag)
 	_, _ = fmt.Fprintf(stdout, "  4. Connect agent: Read %s/prompt.md and follow it to connect to Onno.\n", hubURL)
 	return 0
 }

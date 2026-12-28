@@ -52,19 +52,19 @@ type Principal struct {
 // OwnerTokenLabel marks the local host owner CLI credential so CLI commands mirror Web UI owner capabilities.
 const OwnerTokenLabel = "owner-host"
 
-// IsAdminSession reports whether the caller is an authenticated admin web session (not a bearer token).
+// IsAdminSession reports whether the caller is an authenticated owner/admin web session (not a bearer token or scoped device session).
 func (p *Principal) IsAdminSession() bool {
-	return p != nil && p.IsSession && p.User.Role == store.RoleAdmin
+	return p != nil && p.IsSession && p.Token == nil && p.User.Role == store.RoleAdmin
 }
 
 // IsOwner reports whether the caller is the hub owner (admin web session or local host owner-host credential).
-// Note: Permanent trash deletion still requires IsAdminSession() or owner CLI; agents NEVER satisfy IsOwner().
+// Note: Permanent trash deletion still requires IsAdminSession() or owner CLI; agents and joined devices NEVER satisfy IsOwner().
 func (p *Principal) IsOwner() bool {
 	if p == nil || p.User.Role != store.RoleAdmin {
 		return false
 	}
 	if p.IsSession {
-		return true
+		return p.Token == nil
 	}
 	return p.Token != nil && p.Token.TokenType == store.TokenTypeDevice && p.Token.Label == OwnerTokenLabel
 }
@@ -748,11 +748,20 @@ func (s *Service) AuthenticateSession(ctx context.Context, rawSessionToken strin
 	if err != nil || user.DisabledAt != nil {
 		return nil, ErrUnauthorized
 	}
+	var scopedTok *store.Token
+	if sess.TokenID != "" {
+		tok, err := s.store.GetTokenByID(ctx, sess.TokenID)
+		if err != nil || tok.RevokedAt != nil || (tok.ExpiresAt != nil && !now.Before(*tok.ExpiresAt)) {
+			return nil, ErrUnauthorized
+		}
+		scopedTok = tok
+	}
 	return &Principal{
 		User:      *user,
 		IsSession: true,
 		SessionID: sess.ID,
 		CSRFToken: sess.CSRFToken,
+		Token:     scopedTok,
 	}, nil
 }
 

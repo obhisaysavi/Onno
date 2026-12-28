@@ -23,8 +23,9 @@ import (
 func runSearch(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL)")
-	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN)")
+	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL or saved config)")
+	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN or saved config)")
+	configPath := fs.String("config", "", "path to client config file (defaults to ~/.onno/client.json)")
 	pathPrefix := fs.String("path", "", "optional folder path prefix")
 	limit := fs.Int("limit", 50, "maximum results to return (1-100)")
 	asJSON := fs.Bool("json", false, "output raw JSON")
@@ -36,7 +37,7 @@ func runSearch(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	client, err := newCLIClient(*rawURL, *rawToken)
+	client, err := newCLIClientWithConfig(*rawURL, *rawToken, *configPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno search: %v\n", err)
 		return 1
@@ -76,8 +77,9 @@ func runSearch(args []string, stdout, stderr io.Writer) int {
 func runHistory(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("history", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL)")
-	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN)")
+	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL or saved config)")
+	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN or saved config)")
+	configPath := fs.String("config", "", "path to client config file (defaults to ~/.onno/client.json)")
 	entryID := fs.String("entry-id", "", "optional entry_id (for trashed entries)")
 	limit := fs.Int("limit", 50, "maximum revisions to return")
 	asJSON := fs.Bool("json", false, "output raw JSON")
@@ -89,7 +91,7 @@ func runHistory(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	client, err := newCLIClient(*rawURL, *rawToken)
+	client, err := newCLIClientWithConfig(*rawURL, *rawToken, *configPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno history: %v\n", err)
 		return 1
@@ -127,8 +129,9 @@ func runHistory(args []string, stdout, stderr io.Writer) int {
 func runRestoreFile(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("restore-file", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL)")
-	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN)")
+	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL or saved config)")
+	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN or saved config)")
+	configPath := fs.String("config", "", "path to client config file (defaults to ~/.onno/client.json)")
 	entryID := fs.String("entry-id", "", "optional entry_id (for trashed entries)")
 	expectedRev := fs.Int("expected-revision", -1, "expected current revision for live file restore")
 	targetPath := fs.String("target-path", "", "optional destination path when restoring from trash")
@@ -140,7 +143,7 @@ func runRestoreFile(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	client, err := newCLIClient(*rawURL, *rawToken)
+	client, err := newCLIClientWithConfig(*rawURL, *rawToken, *configPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno restore-file: %v\n", err)
 		return 1
@@ -178,8 +181,9 @@ func runRestoreFile(args []string, stdout, stderr io.Writer) int {
 func runResolve(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("resolve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL)")
-	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN)")
+	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL or saved config)")
+	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN or saved config)")
+	configPath := fs.String("config", "", "path to client config file (defaults to ~/.onno/client.json)")
 	entryID := fs.String("entry-id", "", "optional entry_id to resolve directly")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -189,7 +193,7 @@ func runResolve(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	client, err := newCLIClient(*rawURL, *rawToken)
+	client, err := newCLIClientWithConfig(*rawURL, *rawToken, *configPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "onno resolve: %v\n", err)
 		return 1

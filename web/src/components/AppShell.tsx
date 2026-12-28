@@ -92,8 +92,10 @@ export function AppShell({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [moreOpen]);
 
+  const isOwner = user.role === 'admin';
   const displayName = (() => {
     try {
+      if (!isOwner) return user.username;
       return localStorage.getItem('onno-display-name') || user.username;
     } catch {
       return user.username;
@@ -120,7 +122,7 @@ export function AppShell({
               <div style={{ minWidth: 0 }}>
                 <span className="brand-title">Onno</span>
                 <span className="brand-tag">
-                  home-hub · v{hubVersion || '0.1'}
+                  {isOwner ? `home-hub · v${hubVersion || '0.1'}` : `shared · ${user.username}`}
                 </span>
               </div>
             </div>
@@ -142,19 +144,21 @@ export function AppShell({
           <nav aria-label="Drive navigation">
             <span className="nav-section-label">Drive</span>
             <ul className="nav-list">
-              <li>
-                <button
-                  type="button"
-                  className={`nav-btn${activeSection === 'start' ? ' active' : ''}`}
-                  aria-current={activeSection === 'start' ? 'page' : undefined}
-                  onClick={() => navTo('start')}
-                >
-                  <span className="nav-left">
-                    <CheckSquare size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Getting started
-                  </span>
-                </button>
-              </li>
+              {isOwner && (
+                <li>
+                  <button
+                    type="button"
+                    className={`nav-btn${activeSection === 'start' ? ' active' : ''}`}
+                    aria-current={activeSection === 'start' ? 'page' : undefined}
+                    onClick={() => navTo('start')}
+                  >
+                    <span className="nav-left">
+                      <CheckSquare size={16} strokeWidth={1.85} aria-hidden="true" />
+                      Getting started
+                    </span>
+                  </button>
+                </li>
+              )}
               <li>
                 <button
                   type="button"
@@ -222,77 +226,83 @@ export function AppShell({
                   {trashCount > 0 && <span className="nav-count">{trashCount}</span>}
                 </button>
               </li>
-              <li>
-                <button
-                  type="button"
-                  className={`nav-btn${activeSection === 'ignored' ? ' active' : ''}`}
-                  aria-current={activeSection === 'ignored' ? 'page' : undefined}
-                  onClick={() => navTo('ignored')}
-                >
-                  <span className="nav-left">
-                    <EyeOff size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Ignored
-                  </span>
-                </button>
-              </li>
+              {isOwner && (
+                <li>
+                  <button
+                    type="button"
+                    className={`nav-btn${activeSection === 'ignored' ? ' active' : ''}`}
+                    aria-current={activeSection === 'ignored' ? 'page' : undefined}
+                    onClick={() => navTo('ignored')}
+                  >
+                    <span className="nav-left">
+                      <EyeOff size={16} strokeWidth={1.85} aria-hidden="true" />
+                      Ignored
+                    </span>
+                  </button>
+                </li>
+              )}
             </ul>
 
-            <span className="nav-section-label">Sharing &amp; Devices</span>
-            <ul className="nav-list">
-              <li>
-                <button
-                  type="button"
-                  className={`nav-btn${activeSection === 'sharing' ? ' active' : ''}`}
-                  aria-current={activeSection === 'sharing' ? 'page' : undefined}
-                  onClick={() => navTo('sharing')}
-                >
-                  <span className="nav-left">
-                    <Share2 size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Sharing
-                  </span>
-                  {pendingApprovalCount > 0 && <span className="nav-badge">{pendingApprovalCount}</span>}
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  className={`nav-btn${activeSection === 'devices' ? ' active' : ''}`}
-                  aria-current={activeSection === 'devices' ? 'page' : undefined}
-                  onClick={() => navTo('devices')}
-                >
-                  <span className="nav-left">
-                    <MonitorSmartphone size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Devices &amp; Agents
-                  </span>
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  className={`nav-btn${activeSection === 'tokens' ? ' active' : ''}`}
-                  aria-current={activeSection === 'tokens' ? 'page' : undefined}
-                  onClick={() => navTo('tokens')}
-                >
-                  <span className="nav-left">
-                    <KeyRound size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Tokens
-                  </span>
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  className={`nav-btn${activeSection === 'settings' ? ' active' : ''}`}
-                  aria-current={activeSection === 'settings' ? 'page' : undefined}
-                  onClick={() => navTo('settings')}
-                >
-                  <span className="nav-left">
-                    <Settings size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Settings
-                  </span>
-                </button>
-              </li>
-            </ul>
+            {isOwner && (
+              <>
+                <span className="nav-section-label">Sharing &amp; Devices</span>
+                <ul className="nav-list">
+                  <li>
+                    <button
+                      type="button"
+                      className={`nav-btn${activeSection === 'sharing' ? ' active' : ''}`}
+                      aria-current={activeSection === 'sharing' ? 'page' : undefined}
+                      onClick={() => navTo('sharing')}
+                    >
+                      <span className="nav-left">
+                        <Share2 size={16} strokeWidth={1.85} aria-hidden="true" />
+                        Sharing
+                      </span>
+                      {pendingApprovalCount > 0 && <span className="nav-badge">{pendingApprovalCount}</span>}
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      className={`nav-btn${activeSection === 'devices' ? ' active' : ''}`}
+                      aria-current={activeSection === 'devices' ? 'page' : undefined}
+                      onClick={() => navTo('devices')}
+                    >
+                      <span className="nav-left">
+                        <MonitorSmartphone size={16} strokeWidth={1.85} aria-hidden="true" />
+                        Devices &amp; Agents
+                      </span>
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      className={`nav-btn${activeSection === 'tokens' ? ' active' : ''}`}
+                      aria-current={activeSection === 'tokens' ? 'page' : undefined}
+                      onClick={() => navTo('tokens')}
+                    >
+                      <span className="nav-left">
+                        <KeyRound size={16} strokeWidth={1.85} aria-hidden="true" />
+                        Tokens
+                      </span>
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      className={`nav-btn${activeSection === 'settings' ? ' active' : ''}`}
+                      aria-current={activeSection === 'settings' ? 'page' : undefined}
+                      onClick={() => navTo('settings')}
+                    >
+                      <span className="nav-left">
+                        <Settings size={16} strokeWidth={1.85} aria-hidden="true" />
+                        Settings
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+              </>
+            )}
           </nav>
 
           <div className="sidebar-footer">
@@ -478,17 +488,31 @@ export function AppShell({
           <span>Search</span>
         </button>
 
-        <button
-          type="button"
-          className={`mobile-nav-btn${activeSection === 'devices' ? ' active' : ''}`}
-          onClick={() => {
-            setMobileSearchOpen(false);
-            navTo('devices');
-          }}
-        >
-          <MonitorSmartphone size={20} strokeWidth={1.85} aria-hidden="true" />
-          <span>Devices</span>
-        </button>
+        {isOwner ? (
+          <button
+            type="button"
+            className={`mobile-nav-btn${activeSection === 'devices' ? ' active' : ''}`}
+            onClick={() => {
+              setMobileSearchOpen(false);
+              navTo('devices');
+            }}
+          >
+            <MonitorSmartphone size={20} strokeWidth={1.85} aria-hidden="true" />
+            <span>Devices</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`mobile-nav-btn${activeSection === 'history' ? ' active' : ''}`}
+            onClick={() => {
+              setMobileSearchOpen(false);
+              navTo('history');
+            }}
+          >
+            <Clock size={20} strokeWidth={1.85} aria-hidden="true" />
+            <span>History</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -527,23 +551,27 @@ export function AppShell({
               </button>
             </div>
             <ul className="nav-list">
-              <li>
-                <button type="button" className="nav-btn" onClick={() => navTo('start')}>
-                  <span className="nav-left">
-                    <CheckSquare size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Getting started
-                  </span>
-                </button>
-              </li>
-              <li>
-                <button type="button" className="nav-btn" onClick={() => navTo('sharing')}>
-                  <span className="nav-left">
-                    <Share2 size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Sharing
-                  </span>
-                  {pendingApprovalCount > 0 && <span className="nav-badge">{pendingApprovalCount}</span>}
-                </button>
-              </li>
+              {isOwner && (
+                <>
+                  <li>
+                    <button type="button" className="nav-btn" onClick={() => navTo('start')}>
+                      <span className="nav-left">
+                        <CheckSquare size={16} strokeWidth={1.85} aria-hidden="true" />
+                        Getting started
+                      </span>
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" className="nav-btn" onClick={() => navTo('sharing')}>
+                      <span className="nav-left">
+                        <Share2 size={16} strokeWidth={1.85} aria-hidden="true" />
+                        Sharing
+                      </span>
+                      {pendingApprovalCount > 0 && <span className="nav-badge">{pendingApprovalCount}</span>}
+                    </button>
+                  </li>
+                </>
+              )}
               <li>
                 <button type="button" className="nav-btn" onClick={() => navTo('try')}>
                   <span className="nav-left">
@@ -576,30 +604,34 @@ export function AppShell({
                   </span>
                 </button>
               </li>
-              <li>
-                <button type="button" className="nav-btn" onClick={() => navTo('ignored')}>
-                  <span className="nav-left">
-                    <EyeOff size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Ignored
-                  </span>
-                </button>
-              </li>
-              <li>
-                <button type="button" className="nav-btn" onClick={() => navTo('tokens')}>
-                  <span className="nav-left">
-                    <KeyRound size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Tokens
-                  </span>
-                </button>
-              </li>
-              <li>
-                <button type="button" className="nav-btn" onClick={() => navTo('settings')}>
-                  <span className="nav-left">
-                    <Settings size={16} strokeWidth={1.85} aria-hidden="true" />
-                    Settings
-                  </span>
-                </button>
-              </li>
+              {isOwner && (
+                <>
+                  <li>
+                    <button type="button" className="nav-btn" onClick={() => navTo('ignored')}>
+                      <span className="nav-left">
+                        <EyeOff size={16} strokeWidth={1.85} aria-hidden="true" />
+                        Ignored
+                      </span>
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" className="nav-btn" onClick={() => navTo('tokens')}>
+                      <span className="nav-left">
+                        <KeyRound size={16} strokeWidth={1.85} aria-hidden="true" />
+                        Tokens
+                      </span>
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" className="nav-btn" onClick={() => navTo('settings')}>
+                      <span className="nav-left">
+                        <Settings size={16} strokeWidth={1.85} aria-hidden="true" />
+                        Settings
+                      </span>
+                    </button>
+                  </li>
+                </>
+              )}
               <li>
                 <button
                   type="button"

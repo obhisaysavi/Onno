@@ -52,6 +52,17 @@ func (s *Server) handleCreateLoginLink(w http.ResponseWriter, r *http.Request) {
 		if len(st.ShareURLs) > 0 {
 			baseURL = st.ShareURLs[0]
 		}
+	} else if !p.IsOwner() {
+		// Joined devices connect over the hub's network/share URL, not localhost.
+		if r.Host != "" {
+			scheme := "http"
+			if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+				scheme = "https"
+			}
+			baseURL = scheme + "://" + r.Host
+		} else if st := s.SharingStatusSnapshot(r.Context()); len(st.ShareURLs) > 0 {
+			baseURL = st.ShareURLs[0]
+		}
 	}
 	fullURL := fmt.Sprintf("%s/?login_code=%s", strings.TrimRight(baseURL, "/"), res.Code)
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -160,7 +171,7 @@ func (s *Server) handleOnboardingStatus(w http.ResponseWriter, r *http.Request) 
 	promptLine := fmt.Sprintf("Read %s and follow it to connect to Onno.", promptURL)
 	publicPromptLine := "Read https://raw.githubusercontent.com/avirooppal/Onno/main/prompt.md and follow it to connect to Onno."
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"host_name":          sharing.HostName,
 		"local_url":          sharing.LocalURL,
 		"prompt_url":         promptURL,
@@ -175,7 +186,13 @@ func (s *Server) handleOnboardingStatus(w http.ResponseWriter, r *http.Request) 
 		"connected_devices":  connectedDevices,
 		"pending_approvals":  pendingApprovals,
 		"is_owner":           p.IsOwner(),
-	})
+	}
+	if !p.IsOwner() && p.Token != nil {
+		resp["actor_name"] = p.Token.ActorName
+		resp["device_name"] = p.Token.DeviceName
+		resp["grants"] = p.Token.Grants
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleBootstrapAgent(w http.ResponseWriter, r *http.Request) {

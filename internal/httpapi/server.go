@@ -209,7 +209,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.requireAuth(s.handleLogout))
 	mux.HandleFunc("POST /api/v1/auth/change-password", s.requireAuth(s.handleChangePassword))
-	mux.HandleFunc("POST /api/v1/auth/link", s.requireOwner(s.handleCreateLoginLink))
+	mux.HandleFunc("POST /api/v1/auth/link", s.requireAuth(s.handleCreateLoginLink))
 	mux.HandleFunc("POST /api/v1/auth/link/redeem", s.handleRedeemLoginLink)
 	mux.HandleFunc("GET /api/v1/sessions", s.requireAuth(s.handleListSessions))
 	mux.HandleFunc("DELETE /api/v1/sessions/{id}", s.requireAuth(s.handleRevokeSession))

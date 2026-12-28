@@ -133,9 +133,18 @@ func (s *Service) CreateOwnerToken(ctx context.Context, owner store.User, device
 }
 
 // CreateLoginLink mints a single-use short-lived (5 min) web login link for `onno open` or phone QR.
+// Both the hub owner and approved joined devices may mint a link; joined devices always produce
+// a session strictly scoped to their own device token (never owner/admin). Agents are forbidden.
 func (s *Service) CreateLoginLink(ctx context.Context, p *Principal, purpose, label, ip string) (*LoginLinkResult, error) {
+	if p == nil {
+		return nil, ErrUnauthorized
+	}
+	scopedTokenID := ""
 	if !p.IsOwner() {
-		return nil, ErrForbidden
+		if p.Token == nil || p.Token.TokenType != store.TokenTypeDevice {
+			return nil, ErrForbidden
+		}
+		scopedTokenID = p.Token.ID
 	}
 	purpose = strings.TrimSpace(purpose)
 	if purpose == "" {
@@ -149,19 +158,27 @@ func (s *Service) CreateLoginLink(ctx context.Context, p *Principal, purpose, la
 		return nil, err
 	}
 	now := s.now().UTC()
+	linkLabel := strings.TrimSpace(label)
+	if linkLabel == "" && scopedTokenID != "" && p.Token != nil {
+		linkLabel = p.Token.Label
+	}
 	link := store.LoginLink{
 		ID:        uuid.NewString(),
 		CodeHash:  sha256Hex(rawCode),
 		UserID:    p.User.ID,
+		TokenID:   scopedTokenID,
 		Purpose:   purpose,
-		Label:     strings.TrimSpace(label),
+		Label:     linkLabel,
 		ExpiresAt: now.Add(loginLinkTTL),
 		CreatedAt: now,
 	}
 	if err := s.store.CreateLoginLink(ctx, link); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, "login_link_created", p, "login_link", link.ID, ip, map[string]any{"purpose": purpose})
+	s.audit(ctx, "login_link_created", p, "login_link", link.ID, ip, map[string]any{
+		"purpose": purpose,
+		"scoped":  scopedTokenID != "",
+	})
 	return &LoginLinkResult{
 		ID:        link.ID,
 		Code:      rawCode,
@@ -192,6 +209,15 @@ func (s *Service) RedeemLoginLink(ctx context.Context, rawCode, label, ip string
 		return nil, nil, ErrUserDisabled
 	}
 
+	var scopedTok *store.Token
+	if link.TokenID != "" {
+		tok, err := s.store.GetTokenByID(ctx, link.TokenID)
+		if err != nil || tok.RevokedAt != nil || (tok.ExpiresAt != nil && !now.Before(*tok.ExpiresAt)) {
+			return nil, nil, ErrLoginLinkInvalid
+		}
+		scopedTok = tok
+	}
+
 	rawSess, err := randomBase64URL(32)
 	if err != nil {
 		return nil, nil, err
@@ -205,7 +231,9 @@ func (s *Service) RedeemLoginLink(ctx context.Context, rawCode, label, ip string
 		sessLabel = link.Label
 	}
 	if sessLabel == "" {
-		if link.Purpose == "phone" {
+		if scopedTok != nil {
+			sessLabel = scopedTok.Label
+		} else if link.Purpose == "phone" {
 			sessLabel = "Phone browser"
 		} else {
 			sessLabel = "Host browser"
@@ -214,6 +242,7 @@ func (s *Service) RedeemLoginLink(ctx context.Context, rawCode, label, ip string
 	sess := store.Session{
 		ID:         uuid.NewString(),
 		UserID:     user.ID,
+		TokenID:    link.TokenID,
 		TokenHash:  sha256Hex(rawSess),
 		CSRFToken:  csrf,
 		Label:      sessLabel,
@@ -224,9 +253,22 @@ func (s *Service) RedeemLoginLink(ctx context.Context, rawCode, label, ip string
 	if err := s.store.CreateSessionWithLabel(ctx, sess); err != nil {
 		return nil, nil, err
 	}
-	p := &Principal{User: *user, IsSession: true, SessionID: sess.ID}
-	s.audit(ctx, "login_link_redeemed", p, "session", sess.ID, ip, map[string]any{"purpose": link.Purpose})
-	return user, &SessionResult{
+	p := &Principal{User: *user, IsSession: true, SessionID: sess.ID, Token: scopedTok}
+	s.audit(ctx, "login_link_redeemed", p, "session", sess.ID, ip, map[string]any{
+		"purpose": link.Purpose,
+		"scoped":  scopedTok != nil,
+	})
+
+	respUser := *user
+	if scopedTok != nil {
+		respUser.Role = store.RoleMember
+		if scopedTok.ActorName != "" {
+			respUser.Username = scopedTok.ActorName
+		} else if scopedTok.DeviceName != "" {
+			respUser.Username = scopedTok.DeviceName
+		}
+	}
+	return &respUser, &SessionResult{
 		SessionID: sess.ID,
 		RawToken:  rawSess,
 		CSRFToken: csrf,
@@ -234,23 +276,23 @@ func (s *Service) RedeemLoginLink(ctx context.Context, rawCode, label, ip string
 	}, nil
 }
 
-// ListSessions returns all web sessions for the authenticated user (web session or hub owner only).
+// ListSessions returns all web sessions for the authenticated owner.
 func (s *Service) ListSessions(ctx context.Context, p *Principal) ([]store.Session, error) {
 	if p == nil {
 		return nil, ErrUnauthorized
 	}
-	if !p.IsSession && !p.IsOwner() {
+	if !p.IsOwner() {
 		return nil, ErrForbidden
 	}
 	return s.store.ListSessionsByUser(ctx, p.User.ID)
 }
 
-// RevokeSession revokes a specific web session immediately (web session or hub owner only).
+// RevokeSession revokes a specific web session immediately (hub owner, or a scoped session revoking itself).
 func (s *Service) RevokeSession(ctx context.Context, p *Principal, sessionID, ip string) error {
 	if p == nil {
 		return ErrUnauthorized
 	}
-	if !p.IsSession && !p.IsOwner() {
+	if !p.IsOwner() && (!p.IsSession || p.SessionID != sessionID) {
 		return ErrForbidden
 	}
 	if err := s.store.RevokeSessionByID(ctx, p.User.ID, sessionID, s.now().UTC()); err != nil {

@@ -94,6 +94,9 @@ export function App() {
         try {
           const redeemed = await api.redeemLoginLink(loginCode);
           setUser(redeemed.user);
+          if (redeemed.user.role !== 'admin') {
+            setActiveSection('files');
+          }
           params.delete('login_code');
           const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
           window.history.replaceState({}, '', cleanUrl);
@@ -119,11 +122,14 @@ export function App() {
       try {
         const status = await api.getOnboardingStatus();
         setPendingApprovalCount(status.pending_approvals ?? 0);
+        if (!status.is_owner) {
+          setActiveSection('files');
+        }
         const stored = getStoredUser();
         setUser(
           stored ?? {
             id: 'session',
-            username: 'owner',
+            username: status.is_owner ? 'owner' : 'member',
             role: status.is_owner ? 'admin' : 'member',
             created_at: new Date().toISOString(),
           },

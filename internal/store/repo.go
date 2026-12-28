@@ -426,9 +426,9 @@ func (s *Store) GetSessionByHash(ctx context.Context, tokenHash string) (*Sessio
 	var expiresStr, createdStr string
 	var revokedAt sql.NullString
 	err := s.reader.QueryRowContext(ctx, `
-		SELECT id, user_id, token_hash, csrf_token, expires_at, revoked_at, created_at
+		SELECT id, user_id, token_id, token_hash, csrf_token, expires_at, revoked_at, created_at
 		FROM sessions WHERE token_hash = ?`, tokenHash).Scan(
-		&sess.ID, &sess.UserID, &sess.TokenHash, &sess.CSRFToken, &expiresStr, &revokedAt, &createdStr)
+		&sess.ID, &sess.UserID, &sess.TokenID, &sess.TokenHash, &sess.CSRFToken, &expiresStr, &revokedAt, &createdStr)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

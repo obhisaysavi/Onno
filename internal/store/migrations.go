@@ -273,6 +273,14 @@ CREATE INDEX IF NOT EXISTS idx_join_invites_status ON join_invites(status, creat
 CREATE INDEX IF NOT EXISTS idx_join_invites_claim_secret ON join_invites(claim_secret_hash) WHERE claim_secret_hash != '';
 `,
 	},
+	{
+		version: 6,
+		name:    "scoped_device_web_sessions",
+		sql: `
+ALTER TABLE login_links ADD COLUMN token_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN token_id TEXT NOT NULL DEFAULT '';
+`,
+	},
 }
 
 // LatestSchemaVersion returns the highest built-in schema migration version.

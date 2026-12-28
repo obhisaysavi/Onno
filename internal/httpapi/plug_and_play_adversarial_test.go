@@ -300,7 +300,7 @@ func TestAdversarialPlugAndPlay(t *testing.T) {
 
 		invRec := doJSON(t, srv, http.MethodPost, "/api/v1/join-invites", map[string]any{
 			"name":   "JoinedLaptop",
-			"grants": []store.FolderGrant{{PathPrefix: "/", Mode: "write"}},
+			"grants": []store.FolderGrant{{PathPrefix: "/shared", Mode: "read"}},
 		}, ownerHdr, nil)
 		var invOut struct {
 			Invite struct{ ID string } `json:"invite"`
@@ -317,19 +317,75 @@ func TestAdversarialPlugAndPlay(t *testing.T) {
 		pollR := doJSON(t, srv, http.MethodPost, "/api/v1/join-invites/poll",
 			map[string]any{"claim_secret": claimOut.ClaimSecret}, nil, nil)
 		var joinedOut struct {
-			Token string `json:"token"`
+			Token   string `json:"token"`
+			TokenID string `json:"token_id"`
 		}
 		_ = json.Unmarshal(pollR.Body.Bytes(), &joinedOut)
 		joinedHdr := map[string]string{"Authorization": "Bearer " + joinedOut.Token}
 
-		// 1. Non-owner joined device and agent token CANNOT mint a login link.
+		// 1. Agent token CANNOT mint a login link.
 		if r := doJSON(t, srv, http.MethodPost, "/api/v1/auth/link",
 			map[string]any{"purpose": "open"}, agentHdr, nil); r.Code != http.StatusForbidden {
 			t.Errorf("agent minting login link: want 403, got %d", r.Code)
 		}
-		if r := doJSON(t, srv, http.MethodPost, "/api/v1/auth/link",
-			map[string]any{"purpose": "open"}, joinedHdr, nil); r.Code != http.StatusForbidden {
-			t.Errorf("non-owner joined device minting login link: want 403, got %d", r.Code)
+
+		// 1b. Approved joined device CAN mint a login link, but the redeemed web session
+		// is strictly scoped to the device token (never owner/admin, cannot escalate or exceed grants).
+		joinedLinkRec := doJSON(t, srv, http.MethodPost, "/api/v1/auth/link",
+			map[string]any{"purpose": "open"}, joinedHdr, nil)
+		if joinedLinkRec.Code != http.StatusCreated {
+			t.Fatalf("joined device minting login link: want 201, got %d %s", joinedLinkRec.Code, joinedLinkRec.Body.String())
+		}
+		var joinedLinkOut struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(joinedLinkRec.Body.Bytes(), &joinedLinkOut)
+		joinedRedeem := doJSON(t, srv, http.MethodPost, "/api/v1/auth/link/redeem",
+			map[string]any{"code": joinedLinkOut.Code}, nil, nil)
+		if joinedRedeem.Code != http.StatusOK {
+			t.Fatalf("joined redeem: want 200, got %d %s", joinedRedeem.Code, joinedRedeem.Body.String())
+		}
+		var joinedSessOut struct {
+			User struct {
+				Role string `json:"role"`
+			} `json:"user"`
+			CSRFToken string `json:"csrf_token"`
+		}
+		_ = json.Unmarshal(joinedRedeem.Body.Bytes(), &joinedSessOut)
+		if joinedSessOut.User.Role != store.RoleMember {
+			t.Errorf("joined web session user role: want member, got %q", joinedSessOut.User.Role)
+		}
+		joinedCookies := joinedRedeem.Result().Cookies()
+		joinedCSRF := map[string]string{"X-Onno-CSRF": joinedSessOut.CSRFToken}
+		// Scoped web session MUST be rejected from owner endpoints.
+		if r := doJSON(t, srv, http.MethodGet, "/api/v1/join-invites", nil, nil, joinedCookies); r.Code != http.StatusForbidden {
+			t.Errorf("joined web session GET /join-invites: want 403, got %d", r.Code)
+		}
+		if r := doJSON(t, srv, http.MethodPut, "/api/v1/sharing", map[string]any{"mode": "off"}, joinedCSRF, joinedCookies); r.Code != http.StatusForbidden {
+			t.Errorf("joined web session PUT /sharing: want 403, got %d", r.Code)
+		}
+		if r := doJSON(t, srv, http.MethodGet, "/api/v1/sessions", nil, nil, joinedCookies); r.Code != http.StatusForbidden {
+			t.Errorf("joined web session GET /sessions: want 403, got %d", r.Code)
+		}
+		// Create /private and /shared as owner so we verify permission denial (403), not missing folder (404).
+		doJSON(t, srv, http.MethodPost, "/api/v1/folders", map[string]any{"path": "/private"}, ownerHdr, nil)
+		doJSON(t, srv, http.MethodPost, "/api/v1/folders", map[string]any{"path": "/shared"}, ownerHdr, nil)
+		// Scoped web session MUST be rejected from paths outside its grant (/shared read-only).
+		if r := doJSON(t, srv, http.MethodGet, "/api/v1/entries?path=/private", nil, nil, joinedCookies); r.Code != http.StatusForbidden {
+			t.Errorf("joined web session GET /entries?path=/private: want 403, got %d", r.Code)
+		}
+		if r := doJSON(t, srv, http.MethodGet, "/api/v1/entries?path=/shared", nil, nil, joinedCookies); r.Code != http.StatusOK {
+			t.Errorf("joined web session GET /entries?path=/shared: want 200, got %d", r.Code)
+		}
+		if r := doJSON(t, srv, http.MethodPost, "/api/v1/folders", map[string]any{"path": "/shared/nope"}, joinedCSRF, joinedCookies); r.Code != http.StatusForbidden {
+			t.Errorf("joined web session mkdir on read-only /shared: want 403, got %d", r.Code)
+		}
+		// Revoking the joined device token MUST immediately invalidate its web session.
+		if r := doJSON(t, srv, http.MethodDelete, "/api/v1/tokens/"+joinedOut.TokenID, nil, ownerHdr, nil); r.Code != http.StatusOK {
+			t.Fatalf("owner revoke joined token: %d %s", r.Code, r.Body.String())
+		}
+		if r := doJSON(t, srv, http.MethodGet, "/api/v1/onboarding/status", nil, nil, joinedCookies); r.Code != http.StatusUnauthorized {
+			t.Errorf("revoked joined device web session: want 401, got %d", r.Code)
 		}
 
 		// 2. Owner mints link -> redeem once succeeds; second redeem fails.

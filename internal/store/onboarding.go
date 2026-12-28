@@ -12,9 +12,9 @@ import (
 // CreateLoginLink persists a single-use short-lived login link.
 func (s *Store) CreateLoginLink(ctx context.Context, link LoginLink) error {
 	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO login_links (id, code_hash, user_id, purpose, label, expires_at, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		link.ID, link.CodeHash, link.UserID, link.Purpose, link.Label,
+		`INSERT INTO login_links (id, code_hash, user_id, token_id, purpose, label, expires_at, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		link.ID, link.CodeHash, link.UserID, link.TokenID, link.Purpose, link.Label,
 		formatTime(link.ExpiresAt), formatTime(link.CreatedAt),
 	)
 	if err != nil {
@@ -35,10 +35,10 @@ func (s *Store) ConsumeLoginLink(ctx context.Context, codeHash string, now time.
 	var expStr, createdStr string
 	var usedStr sql.NullString
 	err = tx.QueryRowContext(ctx,
-		`SELECT id, code_hash, user_id, purpose, label, expires_at, used_at, created_at
+		`SELECT id, code_hash, user_id, token_id, purpose, label, expires_at, used_at, created_at
 		 FROM login_links WHERE code_hash = ?`,
 		codeHash,
-	).Scan(&link.ID, &link.CodeHash, &link.UserID, &link.Purpose, &link.Label, &expStr, &usedStr, &createdStr)
+	).Scan(&link.ID, &link.CodeHash, &link.UserID, &link.TokenID, &link.Purpose, &link.Label, &expStr, &usedStr, &createdStr)
 	if errors.Is(err, sql.ErrNoRows) {
 		return LoginLink{}, ErrNotFound
 	}
@@ -84,9 +84,9 @@ func (s *Store) CreateSessionWithLabel(ctx context.Context, sess Session) error 
 		lastSeen = formatTime(*sess.LastSeenAt)
 	}
 	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO sessions (id, user_id, token_hash, csrf_token, label, last_seen_at, expires_at, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		sess.ID, sess.UserID, sess.TokenHash, sess.CSRFToken, sess.Label, lastSeen,
+		`INSERT INTO sessions (id, user_id, token_id, token_hash, csrf_token, label, last_seen_at, expires_at, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sess.ID, sess.UserID, sess.TokenID, sess.TokenHash, sess.CSRFToken, sess.Label, lastSeen,
 		formatTime(sess.ExpiresAt), formatTime(sess.CreatedAt),
 	)
 	if err != nil {
@@ -98,7 +98,7 @@ func (s *Store) CreateSessionWithLabel(ctx context.Context, sess Session) error 
 // ListSessionsByUser returns active and recent web sessions for userID.
 func (s *Store) ListSessionsByUser(ctx context.Context, userID string) ([]Session, error) {
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT id, user_id, label, last_seen_at, expires_at, revoked_at, created_at
+		`SELECT id, user_id, token_id, label, last_seen_at, expires_at, revoked_at, created_at
 		 FROM sessions WHERE user_id = ? ORDER BY created_at DESC`,
 		userID,
 	)
@@ -112,7 +112,7 @@ func (s *Store) ListSessionsByUser(ctx context.Context, userID string) ([]Sessio
 		var sess Session
 		var lastSeenStr, expStr, createdStr string
 		var revokedStr sql.NullString
-		if err := rows.Scan(&sess.ID, &sess.UserID, &sess.Label, &lastSeenStr, &expStr, &revokedStr, &createdStr); err != nil {
+		if err := rows.Scan(&sess.ID, &sess.UserID, &sess.TokenID, &sess.Label, &lastSeenStr, &expStr, &revokedStr, &createdStr); err != nil {
 			return nil, fmt.Errorf("store: scan session: %w", err)
 		}
 		var err error
