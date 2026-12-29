@@ -94,3 +94,42 @@ test('invalid login_code URL shows visible error banner instead of silent failur
   await expect(alert).toContainText(/invalid|expired|already used/i);
   await ctx.close();
 });
+
+test('phone-width 375px Sharing actions fit within viewport without horizontal clipping', async ({ browser }) => {
+  if (!hub) throw new Error('Hub failed to start');
+
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const page = await ctx.newPage();
+
+  await page.goto(hub.mintOpenURL());
+  await expect(page.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+
+  // Seed one connected agent token so the Sharing table renders an action row.
+  const created = await page.evaluate(async () => {
+    const csrf = sessionStorage.getItem('onno-csrf') ?? '';
+    const res = await fetch('/api/v1/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onno-CSRF': csrf },
+      body: JSON.stringify({
+        label: 'Mobile Test Agent',
+        token_type: 'agent',
+        actor_type: 'agent',
+        actor_name: 'MobileTest',
+        grants: [{ path_prefix: '/shared', mode: 'read' }],
+      }),
+    });
+    return res.status;
+  });
+  expect(created).toBe(201);
+
+  await page.getByRole('button', { name: /Turn on sharing & invite/i }).click();
+  await expect(page.getByRole('heading', { name: /People, PCs & agents/i })).toBeVisible();
+
+  const revokeBtn = page.getByRole('button', { name: /Revoke/i }).first();
+  await expect(revokeBtn).toBeVisible();
+  const box = await revokeBtn.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+
+  await ctx.close();
+});

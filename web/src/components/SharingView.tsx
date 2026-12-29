@@ -523,7 +523,7 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
           <p className="caption">No other people, PCs, or agents connected yet.</p>
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table data-table-mobile-cards">
               <thead>
                 <tr>
                   <th>Name</th>
