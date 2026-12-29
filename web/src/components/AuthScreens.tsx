@@ -11,6 +11,7 @@ interface AuthScreensProps {
   inviteToken?: string;
   hubVersion?: string;
   hostName?: string;
+  initialError?: string | null;
   resolvedTheme: ResolvedTheme;
   onToggleTheme: () => void;
   onAuthenticated: (user: User) => void;
@@ -19,13 +20,14 @@ interface AuthScreensProps {
 export function AuthScreens({
   hubVersion,
   hostName,
+  initialError,
   resolvedTheme,
   onToggleTheme,
   onAuthenticated,
 }: AuthScreensProps) {
   const [linkCode, setLinkCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError ?? null);
 
   async function handleRedeem(e: FormEvent) {
     e.preventDefault();

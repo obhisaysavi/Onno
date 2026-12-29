@@ -81,3 +81,16 @@ test('passwordless onboarding checklist, sharing, QR, tabs, desktop & phone WCAG
   expect(axePhone.violations).toEqual([]);
   await phoneCtx.close();
 });
+
+test('invalid login_code URL shows visible error banner instead of silent failure', async ({ browser }) => {
+  if (!hub) throw new Error('Hub failed to start');
+
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+
+  await page.goto(`${hub.hubURL}/?login_code=INVALID_EXPIRED_CODE`);
+  const alert = page.getByRole('alert');
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText(/invalid|expired|already used/i);
+  await ctx.close();
+});

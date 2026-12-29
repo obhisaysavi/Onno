@@ -73,6 +73,7 @@ export function App() {
   const [compareRevision, setCompareRevision] = useState<number | undefined>(undefined);
   const [historyTarget, setHistoryTarget] = useState<EntryMeta | null>(null);
   const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
+  const [loginLinkError, setLoginLinkError] = useState<string | null>(null);
   const [uploadJobs, setUploadJobs] = useState<UploadJob[]>([]);
 
   const uploadControls = useRef<Map<string, UploadControlHandle>>(new Map());
@@ -102,11 +103,16 @@ export function App() {
           window.history.replaceState({}, '', cleanUrl);
           setBootState('ready');
           return;
-        } catch {
+        } catch (err) {
           params.delete('login_code');
           window.history.replaceState({}, '', window.location.pathname);
           setSessionState(null, null);
           setUser(null);
+          setLoginLinkError(
+            err instanceof ApiError
+              ? err.message
+              : 'Login link is invalid, expired, or already used. Run `onno open` for a fresh link.',
+          );
           setBootState('ready');
           return;
         }
@@ -490,9 +496,11 @@ export function App() {
         mode={authMode}
         inviteToken={inviteToken}
         hubVersion={health?.version}
+        initialError={loginLinkError}
         resolvedTheme={resolvedTheme}
         onToggleTheme={toggleTheme}
         onAuthenticated={(u) => {
+          setLoginLinkError(null);
           setUser(u);
           if (inviteToken) {
             setInviteToken('');
