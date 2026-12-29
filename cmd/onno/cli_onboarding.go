@@ -462,7 +462,11 @@ func runInvites(args []string, stdout, stderr io.Writer) int {
 			_ = json.NewEncoder(stdout).Encode(resp)
 			return 0
 		}
-		_, _ = fmt.Fprintf(stdout, "Invite %s %sd.\n", id, sub)
+		actionPast := "approved"
+		if sub == "reject" {
+			actionPast = "rejected"
+		}
+		_, _ = fmt.Fprintf(stdout, "Invite %s %s.\n", id, actionPast)
 		return 0
 	default:
 		_, _ = fmt.Fprintln(stderr, "Usage: onno invites [list|approve <id>|reject <id>]")

@@ -204,3 +204,69 @@ func TestCLIPlugAndPlayTwoPCSyncMCPAndCloudBackupRestore(t *testing.T) {
 		t.Fatalf("expected >= 2 restored files, got %d (err=%v)", fileCount, err)
 	}
 }
+
+func TestInvitesRejectOutputGrammar(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	hostDataDir := filepath.Join(tmp, "host", "data")
+	hostCfgPath := filepath.Join(tmp, "host", "client.json")
+	hostSyncDir := filepath.Join(tmp, "host", "sync")
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{
+		"setup", "--data-dir", hostDataDir, "--config", hostCfgPath, "--sync-dir", hostSyncDir,
+		"--no-open", "--no-service", "--no-start", "--json",
+	}, &out, &errBuf); code != 0 {
+		t.Fatalf("onno setup failed (%d): %s", code, errBuf.String())
+	}
+
+	st, err := store.Open(ctx, filepath.Join(hostDataDir, "onno.db"))
+	if err != nil {
+		t.Fatalf("open host db: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	authSvc := auth.NewService(st, auth.Options{})
+	srv, err := httpapi.NewServer(st, authSvc, httpapi.ServerConfig{
+		ListenAddr:        "127.0.0.1:0",
+		DataDir:           hostDataDir,
+		LocalLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	cfg, err := syncengine.LoadConfig(hostCfgPath, nil)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	cfg.HubURL = ts.URL
+	if err := syncengine.SaveConfig(hostCfgPath, cfg, nil); err != nil {
+		t.Fatalf("save config: %v", err)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"invite", "--config", hostCfgPath, "--name", "RejectMe", "--folder", "/", "--access", "read", "--json"}, &out, &errBuf); code != 0 {
+		t.Fatalf("onno invite failed (%d): %s", code, errBuf.String())
+	}
+	var invResp struct {
+		Invite struct {
+			ID string `json:"id"`
+		} `json:"invite"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &invResp); err != nil {
+		t.Fatalf("unmarshal invite: %v", err)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"invites", "reject", "--config", hostCfgPath, invResp.Invite.ID}, &out, &errBuf); code != 0 {
+		t.Fatalf("onno invites reject failed (%d): %s", code, errBuf.String())
+	}
+	want := "Invite " + invResp.Invite.ID + " rejected."
+	if strings.TrimSpace(out.String()) != want {
+		t.Fatalf("got %q, want %q", strings.TrimSpace(out.String()), want)
+	}
+}
