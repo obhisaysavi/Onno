@@ -181,3 +181,45 @@ test('Sharing Revoke asks for confirmation before revoking access', async ({ bro
 
   await ctx.close();
 });
+
+test('upload tray does not cover View all history button in file preview', async ({ browser }) => {
+  if (!hub) throw new Error('Hub failed to start');
+
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 } });
+  const page = await ctx.newPage();
+
+  await page.goto(hub.mintOpenURL());
+  await expect(page.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+  await page.getByRole('button', { name: /Open Files/i }).click();
+
+  // Upload a file via the hidden file input so the upload tray stays visible.
+  const buf = (globalThis as unknown as { Buffer: { from(s: string): never } }).Buffer.from('hello tray test');
+  await page.setInputFiles('input[type="file"]', {
+    name: 'tray-overlap-check.txt',
+    mimeType: 'text/plain',
+    buffer: buf,
+  });
+
+  const tray = page.getByRole('complementary', { name: /Upload progress/i });
+  await expect(tray).toBeVisible();
+  await expect(tray).toContainText('Synced to hub');
+
+  // Open the uploaded file preview while the upload tray is still visible.
+  await page.locator('main').getByText('tray-overlap-check.txt').first().click();
+  const historyBtn = page.getByRole('button', { name: /View all history/i });
+  await expect(historyBtn).toBeVisible();
+
+  const trayBox = await tray.boundingBox();
+  const btnBox = await historyBtn.boundingBox();
+  expect(trayBox).not.toBeNull();
+  expect(btnBox).not.toBeNull();
+
+  // Upload tray must stay clear of the right-hand inspector column (View all history) at any scroll/viewport height.
+  expect(trayBox!.x + trayBox!.width).toBeLessThanOrEqual(btnBox!.x);
+
+  // Confirm View all history can be clicked directly without dismissing the tray.
+  await historyBtn.click();
+  await expect(page.getByText(/Rev 1/i).first()).toBeVisible();
+
+  await ctx.close();
+});
