@@ -2257,6 +2257,7 @@ textarea {
     right: 12px;
     left: 12px;
     width: auto;
+    max-width: calc(100vw - 24px);
   }
 
   .mobile-nav {

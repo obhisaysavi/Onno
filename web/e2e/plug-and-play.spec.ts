@@ -222,4 +222,22 @@ test('upload tray does not cover View all history button in file preview', async
   await expect(page.getByText(/Rev 1/i).first()).toBeVisible();
 
   await ctx.close();
+
+  // Phone 375x812: upload tray must NOT collapse to 0px width.
+  const mobCtx = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const mobPage = await mobCtx.newPage();
+  await mobPage.goto(hub.mintOpenURL());
+  await expect(mobPage.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+  await mobPage.getByRole('button', { name: /Open Files/i }).click();
+  await mobPage.setInputFiles('input[type="file"]', {
+    name: 'tray-mobile-check.txt',
+    mimeType: 'text/plain',
+    buffer: buf,
+  });
+  const mobTray = mobPage.getByRole('complementary', { name: /Upload progress/i });
+  await expect(mobTray).toBeVisible();
+  const mobTrayBox = await mobTray.boundingBox();
+  expect(mobTrayBox).not.toBeNull();
+  expect(mobTrayBox!.width).toBeGreaterThanOrEqual(300);
+  await mobCtx.close();
 });
