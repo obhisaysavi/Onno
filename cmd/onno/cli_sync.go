@@ -256,11 +256,17 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 
 	cfg, _ := syncengine.LoadConfig(*configPath, nil)
 	st := eng.Status(context.Background())
+	if st.IgnoredCount == 0 {
+		st.IgnoredCount = len(eng.ListIgnored())
+	}
 	role := "host"
 	if cfg != nil && cfg.Role != "" {
 		role = cfg.Role
 	}
 	hubRunning := probeHubHealth(st.HubURL)
+	if !hubRunning && st.State != syncengine.StatePausedMassDelete {
+		st.State = syncengine.StateOffline
+	}
 
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
@@ -358,7 +364,9 @@ func openEngineFromConfig(configPath, syncDirOverride string, logOut io.Writer) 
 		syncDir = syncengine.DefaultSyncDir()
 	}
 	stateDB := cfg.StateDBPath
-	if stateDB == "" || syncDirOverride != "" {
+	syncDirChanged := strings.TrimSpace(syncDirOverride) != "" &&
+		(strings.TrimSpace(cfg.SyncDir) == "" || filepath.Clean(syncDir) != filepath.Clean(cfg.SyncDir))
+	if stateDB == "" || syncDirChanged {
 		stateDB = filepath.Join(syncDir, syncengine.InternalSyncMetaDir, "state.db")
 	}
 	logger := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: slog.LevelInfo}))
