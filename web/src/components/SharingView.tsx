@@ -68,6 +68,7 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
   const [sharing, setSharing] = useState<SharingStatusResponse | null>(null);
   const [invites, setInvites] = useState<JoinInviteRecord[]>([]);
   const [tokens, setTokens] = useState<TokenRecord[]>([]);
+  const [revokingToken, setRevokingToken] = useState<TokenRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -255,6 +256,7 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
   async function handleRevoke(id: string) {
     try {
       await api.revokeToken(id);
+      setRevokingToken(null);
       setNotice('Access revoked immediately.');
       await loadAll();
     } catch (err) {
@@ -570,7 +572,7 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
                         <button
                           type="button"
                           className="btn btn-danger btn-sm"
-                          onClick={() => void handleRevoke(t.id)}
+                          onClick={() => setRevokingToken(t)}
                         >
                           <Trash2 size={13} aria-hidden="true" />
                           Revoke
@@ -784,6 +786,44 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Revoke Access Confirmation Modal */}
+      {revokingToken && (
+        <div className="modal-scrim" role="dialog" aria-modal="true" aria-labelledby="revoke-confirm-title">
+          <div className="paper-sheet modal-card">
+            <div className="modal-head">
+              <h2 id="revoke-confirm-title" className="section-title">
+                Revoke access?
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                aria-label="Close"
+                onClick={() => setRevokingToken(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p className="caption">
+                Revoke access for <strong>{revokingToken.label || revokingToken.actor_name}</strong> immediately? It
+                will no longer be able to read or write files until a new invite or token is issued.
+              </p>
+              <div className="inline-actions" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+                <button type="button" className="btn" onClick={() => setRevokingToken(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => void handleRevoke(revokingToken.id)}
+                >
+                  Revoke access
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

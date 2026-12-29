@@ -133,3 +133,51 @@ test('phone-width 375px Sharing actions fit within viewport without horizontal c
 
   await ctx.close();
 });
+
+test('Sharing Revoke asks for confirmation before revoking access', async ({ browser }) => {
+  if (!hub) throw new Error('Hub failed to start');
+
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+
+  await page.goto(hub.mintOpenURL());
+  await expect(page.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+
+  const created = await page.evaluate(async () => {
+    const csrf = sessionStorage.getItem('onno-csrf') ?? '';
+    const res = await fetch('/api/v1/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onno-CSRF': csrf },
+      body: JSON.stringify({
+        label: 'Revoke Confirm Agent',
+        token_type: 'agent',
+        actor_type: 'agent',
+        actor_name: 'RevokeConfirm',
+        grants: [{ path_prefix: '/', mode: 'read' }],
+      }),
+    });
+    return res.status;
+  });
+  expect(created).toBe(201);
+
+  await page.getByRole('button', { name: /Sharing/i }).first().click();
+  const row = page.locator('tr', { hasText: 'Revoke Confirm Agent' });
+  await expect(row).toBeVisible();
+
+  // First click opens confirmation dialog and does NOT revoke immediately.
+  await row.getByRole('button', { name: /^Revoke$/i }).click();
+  const dialog = page.getByRole('dialog', { name: /Revoke access/i });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /Cancel/i }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toBeVisible();
+
+  // Confirming inside the dialog revokes access.
+  await row.getByRole('button', { name: /^Revoke$/i }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /Revoke access/i }).click();
+  await expect(page.getByText(/Access revoked immediately/i)).toBeVisible();
+  await expect(row).toHaveCount(0);
+
+  await ctx.close();
+});
