@@ -86,7 +86,7 @@ func TestPlugAndPlayPromptMDAndHostOriginProtection(t *testing.T) {
 		t.Fatalf("GET /prompt.md status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"Version:", "OpenCode", "Claude Code", "Codex", "Cursor", "onno setup", "onno mcp"} {
+	for _, want := range []string{"Version:", "OpenCode", "Claude Code", "Codex", "Cursor", "Antigravity", "mcp_config.json", "onno setup", "onno mcp"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("prompt.md missing %q", want)
 		}

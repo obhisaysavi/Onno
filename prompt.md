@@ -14,7 +14,7 @@ Follow these steps in order to connect this AI client to Onno. **Re-running this
    - **Windows**: `amd64` or `arm64` (PowerShell: `$env:PROCESSOR_ARCHITECTURE`)
    - **macOS**: `arm64` (Apple Silicon) or `amd64` (Intel) (`uname -s && uname -m`)
    - **Linux**: `amd64` or `arm64` (`uname -s && uname -m`)
-2. Identify which AI client you are running in (OpenCode, Claude Code, Codex, Cursor, or another MCP-capable client).
+2. Identify which AI client you are running in (OpenCode, Claude Code, Codex, Cursor, Antigravity, or another MCP-capable client).
 
 ---
 
@@ -121,6 +121,19 @@ Edit `~/.cursor/mcp.json` (or `.cursor/mcp.json`) and merge under `"mcpServers"`
     "onno": {
       "command": "onno",
       "args": ["mcp", "--agent", "Cursor"]
+    }
+  }
+}
+```
+
+### Antigravity
+Edit `~/.gemini/antigravity/mcp_config.json` and merge under `"mcpServers"` without removing existing entries:
+```json
+{
+  "mcpServers": {
+    "onno": {
+      "command": "onno",
+      "args": ["mcp", "--agent", "Antigravity"]
     }
   }
 }
