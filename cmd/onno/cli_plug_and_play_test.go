@@ -365,3 +365,14 @@ func TestStatusReportsSyncedIgnoredAndOfflineState(t *testing.T) {
 		t.Fatalf("unexpected offline status: %+v", stOffline)
 	}
 }
+
+func TestResolveHelpIncludesPathArgument(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	code := run([]string{"resolve", "--help"}, &out, &errBuf)
+	if code != 2 {
+		t.Fatalf("expected exit code 2 for --help, got %d", code)
+	}
+	if !strings.Contains(errBuf.String(), "Usage: onno resolve [flags] <remote-path>") {
+		t.Fatalf("resolve --help missing positional path syntax; got:\n%s", errBuf.String())
+	}
+}
