@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	onno "github.com/onno-drive/onno"
@@ -279,7 +280,10 @@ func (s *Server) handleCreateJoinInvite(w http.ResponseWriter, r *http.Request) 
 	warning := ""
 	if len(sharing.ShareURLs) > 0 {
 		targetURL = sharing.ShareURLs[0]
-	} else {
+		if parsed, err := url.Parse(targetURL); err == nil && IsLoopbackListenAddr(parsed.Host) {
+			warning = fmt.Sprintf("Sharing is active on loopback only (%s). Other machines cannot reach a loopback address; bind to 0.0.0.0:<port> (e.g. 'onno share lan') to share across your network.", parsed.Host)
+		}
+	} else if sharing.Mode == store.SharingModeOff {
 		warning = "Sharing is currently off (loopback only). Turn on sharing (e.g. 'onno share lan' or 'onno share tailscale') before sending this invite to another PC."
 	}
 	pin := ""

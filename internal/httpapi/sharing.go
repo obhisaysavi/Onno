@@ -97,7 +97,16 @@ func (s *Server) SharingStatusSnapshot(ctx context.Context) SharingStatus {
 			if listen == "" {
 				listen = "0.0.0.0:8444"
 			}
-			shareURLs = append(shareURLs, AdvertisedLANURLs(listen, TLSModeSelfSigned, cfg.Domain)...)
+			urls := AdvertisedLANURLs(listen, TLSModeSelfSigned, cfg.Domain)
+			if len(urls) == 0 && IsLoopbackListenAddr(listen) {
+				if host, port, err := net.SplitHostPort(listen); err == nil && port != "" {
+					if host == "" {
+						host = "127.0.0.1"
+					}
+					urls = []string{"https://" + net.JoinHostPort(host, port)}
+				}
+			}
+			shareURLs = append(shareURLs, urls...)
 		}
 	} else if !IsLoopbackListenAddr(s.cfg.ListenAddr) {
 		shareURLs = append(shareURLs, s.LANURLs()...)
