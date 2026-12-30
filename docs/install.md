@@ -101,7 +101,7 @@ When downloading `onno-darwin-arm64` or `onno-darwin-amd64` through a web browse
 | OS | Driver | Prerequisite | Elevation |
 | :--- | :--- | :--- | :--- |
 | **Linux** (`amd64`, `arm64`) | FUSE3 (`/dev/fuse`) | `sudo apt-get install -y fuse3` or `sudo dnf install -y fuse3` | One-time `sudo` for `fuse3`; `onno mount` runs unelevated |
-| **macOS** (`arm64`, `amd64`) | Loopback NFSv3 (no kext) | None (built into macOS 13+) | None |
+| **macOS** (`arm64`, `amd64`) | Loopback NFSv3 (no kext, experimental) | None (built into macOS 13+; live mount `UNVERIFIED`) | None |
 | **Windows** (`amd64`, `arm64`) | WinFsp DLL (FLOSS exception) | `winget install -e --id WinFsp.WinFsp` | One-time UAC for WinFsp MSI; `onno mount` runs unelevated |
 
 If you prefer not to install a virtual filesystem driver, `onno sync` provides a standard local sync folder on all platforms with zero kernel dependencies.
@@ -172,15 +172,18 @@ onno uninstall --purge-data
 
 ---
 
-## 6. Verification Status (Verified vs. `UNVERIFIED` Targets)
+## 7. Verification Status (Verified vs. `UNVERIFIED` Targets)
 
 Verified live on real hosts/containers (details in `state.md`):
 - Windows WinFsp (`amd64`): live `O:\` drive-letter mount (PowerShell, Explorer `Shell.Application CopyHere`, `robocopy`, `vim.exe`, offline/reconnect, 10 GiB streaming with `147.50 MiB <= 256 MiB` peak OS RSS)
 - Linux FUSE3 (`amd64`): live `/dev/fuse` + `fusermount3` mount in WSL2 `Ubuntu-22.04` (read, mkdir, write, `cp`, `cat`, `ls`, rename, delete, offline uncached `EIO`, offline write + reconnect flush)
 - Docker container (`Dockerfile`): live `docker build` + `docker run` with default self-signed TLS on `:8443` and loopback healthcheck
+- Public website (`https://obhisaysavi.github.io/Onno/`), Windows `scripts/install.ps1` (`v0.1.1` SHA-256 verified), `onno mcp` stdio JSON-RPC (12 tools), and full Playwright desktop + phone Web UI suite
 
 Still `UNVERIFIED` locally (tracked explicitly in `state.md`):
+- Live desktop AI IDE paste flow (`Antigravity`, `OpenCode`, `Claude Code`, `Codex`, `Cursor` GUI sessions — stdio JSON-RPC verified)
+- Live `onno share tailscale`, `onno share domain` (Let's Encrypt), real second physical PC over LAN, and physical iOS/Android QR scan
 - macOS loopback NFSv3 live `/sbin/mount_nfs` execution (implemented & cross-compiled; queued in CI `macos-nfs-mount` job)
-- Live macOS Gatekeeper dialog and macOS LaunchAgent / Linux systemd live reboot tests
+- Live macOS Gatekeeper dialog and macOS LaunchAgent / Linux systemd / Windows Scheduled Task live reboot tests
 - Windows `arm64` and Linux `arm64` runtime execution
 - External Garage / SeaweedFS live S3 server and 2 vCPU / 2 GB Linux cgroup container benchmark

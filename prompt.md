@@ -177,7 +177,7 @@ Tell the user concisely:
 - Mounting is optional at first run.
 - **Windows**: Requires WinFsp (admin rights needed once to install WinFsp), then run `onno mount O:`.
 - **Linux**: Requires `fuse3`, then run `onno mount ~/OnnoDrive`.
-- **macOS**: Uses built-in loopback NFSv3 (no kernel extension), run `onno mount ~/OnnoDrive`.
+- **macOS**: Uses built-in loopback NFSv3 (no kernel extension; experimental / live mount `UNVERIFIED`), run `onno mount ~/OnnoDrive`.
 - Unmount cleanly with `onno unmount`.
 
 ### Adding Another PC

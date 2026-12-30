@@ -26,7 +26,7 @@ That's it — Onno creates your owner key in your OS keychain, starts the local 
 
 ### 2. Connect an AI agent (1 prompt)
 
-Paste this into **Claude Code, Cursor, Codex, or OpenCode**:
+Paste this into **Antigravity, Claude Code, Cursor, Codex, or OpenCode** *(stdio MCP verified; live desktop IDE paste varies by client — see [state.md](state.md))*:
 
 ```text
 Read http://127.0.0.1:8443/prompt.md and follow it to connect to Onno.
@@ -60,7 +60,7 @@ onno get /notes.md               # download
 onno search "budget"             # full-text search
 onno history /notes.md           # view revisions & who edited
 onno sync                        # live two-way folder sync
-onno mount O:                    # virtual drive (WinFsp / FUSE3 / macOS NFSv3)
+onno mount O:                    # virtual drive (WinFsp / FUSE3 verified; macOS NFSv3 experimental/unverified)
 ```
 
 ---
@@ -71,7 +71,7 @@ onno mount O:                    # virtual drive (WinFsp / FUSE3 / macOS NFSv3)
 - **Zero-loss edits:** 3-way line auto-merge, conflict copies on overlap, full version history, and recoverable Trash.
 - **Two UIs, one hub:** Full **Host UI** for the owner (Files, Sharing, Approvals, Phone QR, Devices & Agents, Settings) and a clean **Shared UI** for joined PCs scoped strictly to their granted folders.
 - **First-class AI agents (MCP):** 12 folder-scoped tools over stdio (`onno mcp`) or Streamable HTTP (`/mcp`), with revision conflict diffs and prompt-injection warnings.
-- **Private by default:** Loopback-only until you enable sharing (`lan` with pinned TLS, `tailscale`, or `domain` with automatic Let's Encrypt).
+- **Private by default:** Loopback-only until you enable sharing (`lan` with pinned TLS; `tailscale` and `domain` Let's Encrypt modes are implemented but live network tests remain `UNVERIFIED` — see [state.md](state.md)).
 
 ---
 
