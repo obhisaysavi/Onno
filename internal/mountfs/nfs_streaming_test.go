@@ -131,7 +131,14 @@ func TestNFSBillyStreamingReadBoundedMemory(t *testing.T) {
 	t.Logf("300 MiB NFS billy range-stream PASS: PeakOSRSS=%.2f MiB, HeapAlloc=%.2f MiB",
 		float64(peakRSS)/(1024*1024), float64(ms.HeapAlloc)/(1024*1024))
 
-	if peakRSS > maxAllowedOSRSSBytes {
+	if raceDetectorEnabled {
+		// Under -race, Go's ThreadSanitizer allocates ~4x shadow-memory pages in OS RSS;
+		// enforce the 256 MiB ceiling against live Go HeapAlloc while non-race builds
+		// enforce Peak OS RSS directly.
+		if ms.HeapAlloc > maxAllowedOSRSSBytes {
+			t.Fatalf("HeapAlloc %.2f MiB exceeded 256 MiB spec ceiling under -race", float64(ms.HeapAlloc)/(1024*1024))
+		}
+	} else if peakRSS > maxAllowedOSRSSBytes {
 		t.Fatalf("Peak OS RSS %.2f MiB exceeded 256 MiB spec ceiling", float64(peakRSS)/(1024*1024))
 	}
 }

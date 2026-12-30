@@ -1,6 +1,6 @@
 export interface HubInstance {
   url: string;
-  setupCode: string;
+  mintOpenURL: () => string;
   stop: () => Promise<void>;
 }
 

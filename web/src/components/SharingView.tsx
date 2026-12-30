@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -68,6 +68,10 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
   const [sharing, setSharing] = useState<SharingStatusResponse | null>(null);
   const [invites, setInvites] = useState<JoinInviteRecord[]>([]);
   const [tokens, setTokens] = useState<TokenRecord[]>([]);
+  const [revokingToken, setRevokingToken] = useState<TokenRecord | null>(null);
+  const [revoking, setRevoking] = useState(false);
+  const revokeDialogRef = useRef<HTMLDivElement | null>(null);
+  const revokeCancelRef = useRef<HTMLButtonElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -252,13 +256,62 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
     }
   }
 
+  useEffect(() => {
+    if (!revokingToken) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    revokeCancelRef.current?.focus();
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (!revoking) setRevokingToken(null);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const root = revokeDialogRef.current;
+      if (!root) return;
+      const focusable = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (!active || active === first || !root.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (!active || active === last || !root.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (previouslyFocused && document.contains(previouslyFocused)) {
+        previouslyFocused.focus();
+      }
+    };
+  }, [revokingToken, revoking]);
+
   async function handleRevoke(id: string) {
+    setRevoking(true);
     try {
       await api.revokeToken(id);
+      setRevokingToken(null);
       setNotice('Access revoked immediately.');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not revoke access.');
+    } finally {
+      setRevoking(false);
     }
   }
 
@@ -523,7 +576,7 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
           <p className="caption">No other people, PCs, or agents connected yet.</p>
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table data-table-mobile-cards">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -570,7 +623,7 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
                         <button
                           type="button"
                           className="btn btn-danger btn-sm"
-                          onClick={() => void handleRevoke(t.id)}
+                          onClick={() => setRevokingToken(t)}
                         >
                           <Trash2 size={13} aria-hidden="true" />
                           Revoke
@@ -784,6 +837,58 @@ export function SharingView({ onPendingCountChange }: SharingViewProps) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Revoke Access Confirmation Modal */}
+      {revokingToken && (
+        <div
+          ref={revokeDialogRef}
+          className="modal-scrim"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="revoke-confirm-title"
+        >
+          <div className="paper-sheet modal-card">
+            <div className="modal-head">
+              <h2 id="revoke-confirm-title" className="section-title">
+                Revoke access?
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                aria-label="Close"
+                disabled={revoking}
+                onClick={() => setRevokingToken(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p className="caption">
+                Revoke access for <strong>{revokingToken.label || revokingToken.actor_name}</strong> immediately? It
+                will no longer be able to read or write files until a new invite or token is issued.
+              </p>
+              <div className="inline-actions" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+                <button
+                  ref={revokeCancelRef}
+                  type="button"
+                  className="btn"
+                  disabled={revoking}
+                  onClick={() => setRevokingToken(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={revoking}
+                  onClick={() => void handleRevoke(revokingToken.id)}
+                >
+                  {revoking ? 'Revoking…' : 'Revoke access'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

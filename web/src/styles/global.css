@@ -1131,9 +1131,10 @@ textarea {
 .upload-tray {
   position: fixed;
   bottom: 20px;
-  right: 20px;
+  left: calc(var(--sidebar-w) + 20px);
+  right: auto;
   width: 360px;
-  max-width: calc(100vw - 28px);
+  max-width: calc(100vw - var(--sidebar-w) - 340px);
   z-index: 60;
 }
 
@@ -2082,6 +2083,10 @@ textarea {
   .app-shell {
     grid-template-columns: 216px 1fr;
   }
+  .upload-tray {
+    left: 236px;
+    max-width: calc(100vw - 256px);
+  }
   .topbar {
     padding: 0 20px;
   }
@@ -2252,6 +2257,7 @@ textarea {
     right: 12px;
     left: 12px;
     width: auto;
+    max-width: calc(100vw - 24px);
   }
 
   .mobile-nav {
@@ -2520,5 +2526,37 @@ textarea {
   .mode-grid,
   .try-grid {
     grid-template-columns: 1fr;
+  }
+
+  .data-table-mobile-cards thead {
+    display: none;
+  }
+
+  .data-table-mobile-cards,
+  .data-table-mobile-cards tbody,
+  .data-table-mobile-cards tr,
+  .data-table-mobile-cards td {
+    display: block;
+    width: 100%;
+  }
+
+  .data-table-mobile-cards tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .data-table-mobile-cards tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .data-table-mobile-cards td {
+    padding: 4px 0;
+    border-bottom: none;
+    overflow-wrap: anywhere;
+  }
+
+  .data-table-mobile-cards .inline-actions {
+    flex-wrap: wrap;
+    margin-top: 6px;
   }
 }

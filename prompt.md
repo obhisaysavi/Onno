@@ -14,7 +14,7 @@ Follow these steps in order to connect this AI client to Onno. **Re-running this
    - **Windows**: `amd64` or `arm64` (PowerShell: `$env:PROCESSOR_ARCHITECTURE`)
    - **macOS**: `arm64` (Apple Silicon) or `amd64` (Intel) (`uname -s && uname -m`)
    - **Linux**: `amd64` or `arm64` (`uname -s && uname -m`)
-2. Identify which AI client you are running in (OpenCode, Claude Code, Codex, Cursor, or another MCP-capable client).
+2. Identify which AI client you are running in (OpenCode, Claude Code, Codex, Cursor, Antigravity, or another MCP-capable client).
 
 ---
 
@@ -126,6 +126,19 @@ Edit `~/.cursor/mcp.json` (or `.cursor/mcp.json`) and merge under `"mcpServers"`
 }
 ```
 
+### Antigravity
+Edit `~/.gemini/antigravity/mcp_config.json` and merge under `"mcpServers"` without removing existing entries:
+```json
+{
+  "mcpServers": {
+    "onno": {
+      "command": "onno",
+      "args": ["mcp", "--agent", "Antigravity"]
+    }
+  }
+}
+```
+
 ### Generic MCP Client
 Add a stdio MCP server entry:
 - **Name:** `onno`
@@ -164,7 +177,7 @@ Tell the user concisely:
 - Mounting is optional at first run.
 - **Windows**: Requires WinFsp (admin rights needed once to install WinFsp), then run `onno mount O:`.
 - **Linux**: Requires `fuse3`, then run `onno mount ~/OnnoDrive`.
-- **macOS**: Uses built-in loopback NFSv3 (no kernel extension), run `onno mount ~/OnnoDrive`.
+- **macOS**: Uses built-in loopback NFSv3 (no kernel extension; experimental / live mount `UNVERIFIED`), run `onno mount ~/OnnoDrive`.
 - Unmount cleanly with `onno unmount`.
 
 ### Adding Another PC

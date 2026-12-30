@@ -86,7 +86,7 @@ func TestPlugAndPlayPromptMDAndHostOriginProtection(t *testing.T) {
 		t.Fatalf("GET /prompt.md status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"Version:", "OpenCode", "Claude Code", "Codex", "Cursor", "onno setup", "onno mcp"} {
+	for _, want := range []string{"Version:", "OpenCode", "Claude Code", "Codex", "Cursor", "Antigravity", "mcp_config.json", "onno setup", "onno mcp"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("prompt.md missing %q", want)
 		}
@@ -488,5 +488,63 @@ func TestPlugAndPlayAgentBootstrapGetSkillAndNoPermanentDelete(t *testing.T) {
 		map[string]string{"Authorization": "Bearer " + bootOut.Secret}, nil)
 	if emptyTrash.Code != http.StatusForbidden {
 		t.Fatalf("agent permanent trash delete must be 403, got %d", emptyTrash.Code)
+	}
+}
+
+func TestLoopbackShareLANStatusAndInviteAccuracy(t *testing.T) {
+	srv, _, ownerTok := newPlugAndPlayEnv(t, nil)
+	t.Cleanup(func() {
+		_ = doJSON(t, srv, http.MethodPut, "/api/v1/sharing", map[string]any{
+			"mode": "off",
+		}, map[string]string{"Authorization": "Bearer " + ownerTok}, nil)
+	})
+
+	// Enable LAN sharing bound explicitly to loopback 127.0.0.1:18444.
+	putRec := doJSON(t, srv, http.MethodPut, "/api/v1/sharing", map[string]any{
+		"mode":               "lan",
+		"listen_addr":        "127.0.0.1:18444",
+		"firewall_confirmed": true,
+	}, map[string]string{"Authorization": "Bearer " + ownerTok}, nil)
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/sharing status=%d body=%s", putRec.Code, putRec.Body.String())
+	}
+	var sh httpapi.SharingStatus
+	if err := json.Unmarshal(putRec.Body.Bytes(), &sh); err != nil {
+		t.Fatalf("unmarshal sharing status: %v", err)
+	}
+	if sh.Mode != "lan" {
+		t.Fatalf("expected lan sharing mode, got %+v", sh)
+	}
+	if len(sh.ShareURLs) == 0 || sh.ShareURLs[0] != "https://127.0.0.1:18444" {
+		t.Fatalf("expected https://127.0.0.1:18444 in share_urls, got %+v", sh.ShareURLs)
+	}
+
+	// Create invite and verify hub_url, pin, and warning are accurate (must NOT say sharing is off).
+	invRec := doJSON(t, srv, http.MethodPost, "/api/v1/join-invites", map[string]any{
+		"name":   "LoopbackPeer",
+		"grants": []map[string]string{{"path_prefix": "/shared", "mode": "read"}},
+	}, map[string]string{"Authorization": "Bearer " + ownerTok}, nil)
+	if invRec.Code != http.StatusCreated {
+		t.Fatalf("POST /api/v1/join-invites status=%d body=%s", invRec.Code, invRec.Body.String())
+	}
+	var invOut struct {
+		HubURL  string `json:"hub_url"`
+		Pin     string `json:"pin"`
+		Warning string `json:"warning"`
+	}
+	if err := json.Unmarshal(invRec.Body.Bytes(), &invOut); err != nil {
+		t.Fatalf("unmarshal invite response: %v", err)
+	}
+	if invOut.HubURL != sh.ShareURLs[0] {
+		t.Fatalf("expected hub_url %q, got %q", sh.ShareURLs[0], invOut.HubURL)
+	}
+	if len(invOut.Pin) != 64 {
+		t.Fatalf("expected 64-hex TLS pin for https loopback share URL, got %q", invOut.Pin)
+	}
+	if strings.Contains(strings.ToLower(invOut.Warning), "currently off") {
+		t.Fatalf("warning must not claim sharing is off when active: %q", invOut.Warning)
+	}
+	if !strings.Contains(strings.ToLower(invOut.Warning), "loopback") {
+		t.Fatalf("expected warning to clarify loopback-only binding, got %q", invOut.Warning)
 	}
 }

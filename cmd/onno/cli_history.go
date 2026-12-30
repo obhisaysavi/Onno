@@ -181,6 +181,10 @@ func runRestoreFile(args []string, stdout, stderr io.Writer) int {
 func runResolve(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("resolve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		_, _ = fmt.Fprintln(stderr, "Usage: onno resolve [flags] <remote-path>")
+		fs.PrintDefaults()
+	}
 	rawURL := fs.String("url", "", "hub URL (defaults to ONNO_URL or saved config)")
 	rawToken := fs.String("token", "", "bearer token (defaults to ONNO_TOKEN or saved config)")
 	configPath := fs.String("config", "", "path to client config file (defaults to ~/.onno/client.json)")

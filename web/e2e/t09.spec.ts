@@ -52,22 +52,21 @@ test('T-09 end-to-end: setup, auth, files browser, upload, search, keyboard, the
   });
 
   try {
-    // 1. First-Run Setup screen
+    // 1. Passwordless Open Onno screen (unauthenticated)
     await page.goto(hub.url);
-    await expect(page.getByRole('heading', { name: 'Set up your Onno hub' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Open/i })).toBeVisible();
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
     await assertZeroAxeViolations(page, `${testInfo.project.name}-setup-light`);
 
-    // Verify password < 12 chars is rejected with plain-language error
-    await page.getByLabel('Setup code').fill(hub.setupCode);
-    await page.getByLabel('Your name').fill('Avi');
-    await page.getByLabel('Username').fill('avi');
-    await page.getByLabel('Password', { exact: true }).fill('shortpass');
-    await page.getByRole('button', { name: 'Create admin account' }).click();
-    await expect(page.getByRole('alert')).toContainText('at least 12 characters');
+    // Verify invalid login link code is rejected with plain-language error
+    await page.getByLabel('Single-use link code').fill('invalid-code');
+    await page.getByRole('button', { name: 'Open drive' }).click();
+    await expect(page.getByRole('alert')).toContainText(/invalid|expired|already used/i);
 
-    // Complete setup cleanly
-    await page.getByLabel('Password', { exact: true }).fill('toast-and-ink-2026!');
-    await page.getByRole('button', { name: 'Create admin account' }).click();
+    // Sign in cleanly via single-use login link and navigate to Files
+    await page.goto(hub.mintOpenURL());
+    await expect(page.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Open Files' }).click();
 
     // 2. Empty Files Browser state (must not render fake hardcoded "Synced locally" label)
     await expect(page.getByRole('heading', { name: 'This folder is empty' })).toBeVisible();
@@ -168,18 +167,18 @@ test('T-09 end-to-end: setup, auth, files browser, upload, search, keyboard, the
       await page.getByRole('button', { name: 'Back to Files' }).click();
     }
 
-    // 8. Sign out and Sign back in
+    // 8. Sign out and Sign back in via fresh passwordless single-use link
     if (isPhone) {
       await page.getByRole('button', { name: 'More' }).click();
       await page.getByRole('button', { name: /Sign out/ }).click();
     } else {
       await page.getByRole('button', { name: 'Sign out' }).click();
     }
-    await expect(page.getByRole('heading', { name: 'Sign in to Onno' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Open/i })).toBeVisible();
 
-    await page.getByLabel('Username').fill('avi');
-    await page.getByLabel('Password', { exact: true }).fill('toast-and-ink-2026!');
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.goto(hub.mintOpenURL());
+    await expect(page.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Open Files' }).click();
     await expect(page.getByText('research/')).toBeVisible();
 
     // 9. Zero external CDN requests

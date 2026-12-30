@@ -81,3 +81,192 @@ test('passwordless onboarding checklist, sharing, QR, tabs, desktop & phone WCAG
   expect(axePhone.violations).toEqual([]);
   await phoneCtx.close();
 });
+
+test('invalid login_code URL shows visible error banner instead of silent failure', async ({ browser }) => {
+  if (!hub) throw new Error('Hub failed to start');
+
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+
+  await page.goto(`${hub.hubURL}/?login_code=INVALID_EXPIRED_CODE`);
+  const alert = page.getByRole('alert');
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText(/invalid|expired|already used/i);
+  await ctx.close();
+});
+
+test('phone-width 375px Sharing actions fit within viewport without horizontal clipping', async ({ browser }) => {
+  if (!hub) throw new Error('Hub failed to start');
+
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const page = await ctx.newPage();
+
+  await page.goto(hub.mintOpenURL());
+  await expect(page.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+
+  // Seed one connected agent token so the Sharing table renders an action row.
+  const created = await page.evaluate(async () => {
+    const csrf = sessionStorage.getItem('onno-csrf') ?? '';
+    const res = await fetch('/api/v1/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onno-CSRF': csrf },
+      body: JSON.stringify({
+        label: 'Mobile Test Agent',
+        token_type: 'agent',
+        actor_type: 'agent',
+        actor_name: 'MobileTest',
+        grants: [{ path_prefix: '/shared', mode: 'read' }],
+      }),
+    });
+    return res.status;
+  });
+  expect(created).toBe(201);
+
+  await page.getByRole('button', { name: /Turn on sharing & invite/i }).click();
+  await expect(page.getByRole('heading', { name: /People, PCs & agents/i })).toBeVisible();
+
+  const revokeBtn = page.getByRole('button', { name: /Revoke/i }).first();
+  await expect(revokeBtn).toBeVisible();
+  const box = await revokeBtn.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+
+  await ctx.close();
+});
+
+test('Sharing Revoke asks for confirmation before revoking access', async ({ browser }) => {
+  if (!hub) throw new Error('Hub failed to start');
+
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+
+  await page.goto(hub.mintOpenURL());
+  await expect(page.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+
+  const created = await page.evaluate(async () => {
+    const csrf = sessionStorage.getItem('onno-csrf') ?? '';
+    const res = await fetch('/api/v1/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Onno-CSRF': csrf },
+      body: JSON.stringify({
+        label: 'Revoke Confirm Agent',
+        token_type: 'agent',
+        actor_type: 'agent',
+        actor_name: 'RevokeConfirm',
+        grants: [{ path_prefix: '/', mode: 'read' }],
+      }),
+    });
+    return res.status;
+  });
+  expect(created).toBe(201);
+
+  await page.getByRole('button', { name: /Sharing/i }).first().click();
+  const row = page.locator('tr', { hasText: 'Revoke Confirm Agent' });
+  await expect(row).toBeVisible();
+
+  // First click opens confirmation dialog and does NOT revoke immediately.
+  await row.getByRole('button', { name: /^Revoke$/i }).click();
+  const dialog = page.getByRole('dialog', { name: /Revoke access/i });
+  await expect(dialog).toBeVisible();
+
+  // Keyboard focus must stay trapped inside the dialog across Tab / Shift+Tab.
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    const inside = await page.evaluate(() => {
+      const dlg = document.querySelector('[role="dialog"]');
+      return Boolean(dlg && document.activeElement && dlg.contains(document.activeElement));
+    });
+    expect(inside).toBe(true);
+  }
+  await page.keyboard.press('Shift+Tab');
+  const insideShift = await page.evaluate(() => {
+    const dlg = document.querySelector('[role="dialog"]');
+    return Boolean(dlg && document.activeElement && dlg.contains(document.activeElement));
+  });
+  expect(insideShift).toBe(true);
+
+  // Accidental backdrop click must NOT close the dialog.
+  await dialog.click({ position: { x: 8, y: 8 } });
+  await expect(dialog).toBeVisible();
+
+  // Pressing Escape closes the dialog without revoking.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(row).toBeVisible();
+
+  // Cancel button also closes without revoking.
+  await row.getByRole('button', { name: /^Revoke$/i }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /Cancel/i }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toBeVisible();
+
+  // Confirming inside the dialog revokes access.
+  await row.getByRole('button', { name: /^Revoke$/i }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /Revoke access/i }).click();
+  await expect(page.getByText(/Access revoked immediately/i)).toBeVisible();
+  await expect(row).toHaveCount(0);
+
+  await ctx.close();
+});
+
+test('upload tray does not cover View all history button in file preview', async ({ browser }) => {
+  if (!hub) throw new Error('Hub failed to start');
+
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 } });
+  const page = await ctx.newPage();
+
+  await page.goto(hub.mintOpenURL());
+  await expect(page.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+  await page.getByRole('button', { name: /Open Files/i }).click();
+
+  // Upload a file via the hidden file input so the upload tray stays visible.
+  const buf = (globalThis as unknown as { Buffer: { from(s: string): never } }).Buffer.from('hello tray test');
+  await page.setInputFiles('input[type="file"]', {
+    name: 'tray-overlap-check.txt',
+    mimeType: 'text/plain',
+    buffer: buf,
+  });
+
+  const tray = page.getByRole('complementary', { name: /Upload progress/i });
+  await expect(tray).toBeVisible();
+  await expect(tray).toContainText('Synced to hub');
+
+  // Open the uploaded file preview while the upload tray is still visible.
+  await page.locator('main').getByText('tray-overlap-check.txt').first().click();
+  const historyBtn = page.getByRole('button', { name: /View all history/i });
+  await expect(historyBtn).toBeVisible();
+
+  const trayBox = await tray.boundingBox();
+  const btnBox = await historyBtn.boundingBox();
+  expect(trayBox).not.toBeNull();
+  expect(btnBox).not.toBeNull();
+
+  // Upload tray must stay clear of the right-hand inspector column (View all history) at any scroll/viewport height.
+  expect(trayBox!.x + trayBox!.width).toBeLessThanOrEqual(btnBox!.x);
+
+  // Confirm View all history can be clicked directly without dismissing the tray.
+  await historyBtn.click();
+  await expect(page.getByText(/Rev 1/i).first()).toBeVisible();
+
+  await ctx.close();
+
+  // Phone 375x812: upload tray must NOT collapse to 0px width.
+  const mobCtx = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const mobPage = await mobCtx.newPage();
+  await mobPage.goto(hub.mintOpenURL());
+  await expect(mobPage.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+  await mobPage.getByRole('button', { name: /Open Files/i }).click();
+  await mobPage.setInputFiles('input[type="file"]', {
+    name: 'tray-mobile-check.txt',
+    mimeType: 'text/plain',
+    buffer: buf,
+  });
+  const mobTray = mobPage.getByRole('complementary', { name: /Upload progress/i });
+  await expect(mobTray).toBeVisible();
+  const mobTrayBox = await mobTray.boundingBox();
+  expect(mobTrayBox).not.toBeNull();
+  expect(mobTrayBox!.width).toBeGreaterThanOrEqual(300);
+  await mobCtx.close();
+});

@@ -39,7 +39,7 @@ button{font-family:inherit}
 .nav{position:absolute; top:16px; left:14px; right:14px; z-index:6; display:flex; justify-content:space-between; align-items:flex-start}
 .nav-left{
   position:relative; display:flex; align-items:center; gap:10px;
-  width:min(344px,56vw); height:52px; background:#fff; padding-left:14px;
+  height:52px; background:#fff; padding:0 18px 0 14px;
 }
 .nav-left .logo{height:28px; width:auto; display:block}
 /* Logo PNG is square with large white padding (artwork bbox 281..711 x 321..698 of 1000);
@@ -51,7 +51,7 @@ button{font-family:inherit}
 .nav-left .word{font-size:22px; font-weight:500; letter-spacing:-0.03em; line-height:1}
 .menu-btn{
   margin-left:auto; width:46px; height:46px; flex:0 0 46px; border:0; background:var(--blue);
-  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; cursor:pointer;
+  display:none; flex-direction:column; align-items:center; justify-content:center; gap:5px; cursor:pointer;
   transition:background .3s var(--ease);
 }
 .menu-btn:hover{background:var(--blue-hover)}
@@ -244,16 +244,17 @@ button{font-family:inherit}
 .night-ui{
   position:absolute; inset:0; z-index:5; display:flex; flex-direction:column; justify-content:space-between;
   padding:clamp(20px,3vw,36px); pointer-events:none;
+  background:linear-gradient(180deg, rgba(10,18,36,.62) 0%, rgba(10,18,36,.34) 48%, rgba(10,18,36,.74) 100%);
 }
 .night-headline{
   margin:0; font-family:var(--serif); font-weight:340; font-optical-sizing:auto; color:#fff;
   font-size:clamp(36px,4.4vw,64px); line-height:.98; letter-spacing:-0.03em;
-  text-shadow:0 2px 18px rgba(8,16,34,.45),0 1px 4px rgba(8,16,34,.35);
+  text-shadow:0 2px 18px rgba(8,16,34,.65),0 1px 4px rgba(8,16,34,.55);
 }
 .night-bottom{display:flex; align-items:flex-end; justify-content:space-between; gap:24px}
 .night-sentence{
   margin:0; max-width:430px; color:#fff; font-size:16.5px; line-height:1.5;
-  text-shadow:0 1px 12px rgba(8,16,34,.55),0 1px 3px rgba(8,16,34,.4);
+  text-shadow:0 1px 14px rgba(8,16,34,.75),0 1px 3px rgba(8,16,34,.6);
 }
 .btn-light{
   flex:0 0 auto; display:inline-flex; align-items:center; height:52px; padding:0 32px; pointer-events:auto;
@@ -273,10 +274,11 @@ button{font-family:inherit}
 
 /* ---------- Responsive ---------- */
 @media (max-width:860px){
-  .nav-left{height:46px; width:min(300px,52vw); padding-left:10px}
+  .nav-left{height:46px; width:min(300px,52vw); padding:0 0 0 10px}
   .nav-left .logo{height:24px}
   .nav-left .word{font-size:19px}
-  .menu-btn{width:46px; height:46px}
+  .menu-btn{display:flex; width:46px; height:46px}
+  .nav-desktop-link{display:none}
   .nav-right{height:46px; gap:14px}
   .nav-right .github{font-size:14px}
   .btn-blue{height:46px; padding:0 20px; font-size:15px}
@@ -329,6 +331,7 @@ button{font-family:inherit}
         </div>
       </div>
       <div class="nav-right">
+        <a class="github nav-desktop-link" href="#features">Features</a>
         <a class="github" href="https://github.com/obhisaysavi/Onno" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a class="btn-blue" href="#setup">Get Started</a>
       </div>
@@ -364,16 +367,17 @@ button{font-family:inherit}
     </div>
   </section>
 
-  <!-- Works with: only verified names (OpenCode stdio MCP verified; MCP tools verified;
-       Windows WinFsp + Linux FUSE3 mounts verified live). Claude Code/Codex/Cursor live apps and
-       macOS live mount are UNVERIFIED in state.md, so they are omitted here. -->
+  <!-- Works with: Windows live-verified; Linux & macOS explicitly labeled experimental.
+       Live desktop IDE paste (Antigravity/OpenCode/Claude Code/Codex/Cursor) remains
+       UNVERIFIED in state.md, so individual IDE names are omitted here. -->
   <section class="works" aria-label="Works with">
     <div class="works-track" id="worksTrack">
       <div class="logo-group">
-        <span class="logo-cell">OpenCode</span>
+        <span class="logo-cell">Web UI</span>
         <span class="logo-cell">MCP</span>
         <span class="logo-cell">Windows</span>
-        <span class="logo-cell">Linux</span>
+        <span class="logo-cell">Linux (experimental)</span>
+        <span class="logo-cell">macOS (experimental)</span>
       </div>
     </div>
   </section>

@@ -3,15 +3,18 @@
 > **First file every new agent must read.** Update this file whenever you claim a ticket, record a decision, hit a blocker, or finish verification. Follow all rules in [AGENTS.md](AGENTS.md).
 
 ## Current Status
-- **Phase**: Plug-and-play onboarding & sharing implemented, verified, and reviewed on branch `feat/plug-and-play-onboarding-sharing` (NOT merged to `main`, NOT published, repo remains private).
-- **Next Action**: User review before any one-way doors (making repo public, publishing a tagged release, merging to `main`, or installing drivers). Until a public release is published, the public raw GitHub one-line setup and invite auto-installer URLs will not resolve publicly; local builds work end-to-end.
+- **Phase**: First-time user E2E audit & remediation on branch `fix/e2e-user-journey-bugs` (PR to `main`; NOT merged, NOT tagged/released).
+- **Next Action**: Verify Windows/Linux/macOS CI green on PR, complete fresh-agent review & retest, and have the user run the real paste test in a fresh Antigravity IDE GUI session before merging or releasing.
 - **Active Blockers**: None.
+- **Verified Public & E2E Flows**:
+  - Public landing page (`https://obhisaysavi.github.io/Onno/`), raw `prompt.md`, and `v0.1.1` release download via `scripts/install.ps1` (SHA-256 verified) on Windows `amd64`.
+  - Full Playwright E2E suite (`plug-and-play.spec.ts`, `site.spec.ts`, `t09.spec.ts`, `t10.spec.ts`, `t11.spec.ts` — desktop + phone + axe WCAG 2.1 AA) migrated to passwordless flow.
+  - `onno mcp` stdio JSON-RPC (12 tools), `onno mount O:` (WinFsp), 10 GiB upload/streaming, offline/reconnect sync, backup/restore, and demo `upgrade`/`uninstall`.
 - **Unverified Platforms/Targets (Plug-and-Play Onboarding & Sharing)**:
-  - Public GitHub raw `prompt.md` and tagged release downloads (`UNVERIFIED`: repo is private and no release is published yet; local build verified end-to-end).
-  - Real second physical PC over LAN/Tailscale/custom domain (`UNVERIFIED`: verified via two isolated client configs/sync dirs against live local hub).
-  - Live AI clients beyond stdio protocol simulation (`OpenCode`, `Claude Code`, `Codex`, `Cursor` live desktop apps `UNVERIFIED`; `onno mcp --agent OpenCode` stdio `initialize`/`get_skill`/`list_dir`/`write_file` verified end-to-end).
-  - macOS & Linux live `onno setup` / `onno open` / `onno join` / installer execution (`UNVERIFIED` locally on Windows host).
-  - Physical iOS Safari & Android Chrome QR scan (`UNVERIFIED`; QR SVG + `?login_code=...` redemption + Playwright `390×844` verified).
+  - Real paste test in a fresh GUI session of Antigravity IDE (and live `OpenCode`, `Claude Code`, `Codex`, `Cursor` desktop apps — only `onno mcp` stdio JSON-RPC verified).
+  - Real second physical PC over LAN, `onno share tailscale`, and `onno share domain` (Let's Encrypt) (`UNVERIFIED`: verified via two isolated local client configs/sync dirs against live local hub).
+  - macOS & Linux live `onno setup` / `onno open` / `onno join` / installer execution (`UNVERIFIED` locally on Windows host; Linux/macOS Go tests run in CI).
+  - Physical iOS Safari & Android Chrome QR scan (`UNVERIFIED`; QR SVG + `?login_code=...` redemption + Playwright `375×812`/`390×844` verified).
 - **Unverified Platforms/Targets** (full list in `spec/readiness-report.md`):
   - **GitHub Actions CI remote status (`.github/workflows/ci.yml`)** (`UNVERIFIED`: aligned `go-version: "1.24.2"` in `6c5d47a` and pushed `feat/zero-loss-and-device-onboarding` at `a8477c1` to `origin`, but repo is private and `gh` CLI is not installed locally, so remote GitHub Actions run logs could not be fetched).
   - **`go test -race` (Linux Docker `golang:1.24`)**: **VERIFIED (`PASS` on all 11 `internal/*` packages + `tests/e2e` + all Go tests in `cmd/onno`)** — ran `docker run --rm golang:1.24 go test -race -p 1 -count=1 ./cmd/... ./internal/... ./web ./tests/...`; zero data races detected (only `TestOpenAPIContractValidBase` failed inside bare `golang:1.24` due to missing `node`; `node scripts/check-openapi.mjs` passed locally 43/43 routes). Windows `-race` remains `UNVERIFIED` (no `gcc`/CGO on Windows host).

@@ -204,3 +204,175 @@ func TestCLIPlugAndPlayTwoPCSyncMCPAndCloudBackupRestore(t *testing.T) {
 		t.Fatalf("expected >= 2 restored files, got %d (err=%v)", fileCount, err)
 	}
 }
+
+func TestInvitesRejectOutputGrammar(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	hostDataDir := filepath.Join(tmp, "host", "data")
+	hostCfgPath := filepath.Join(tmp, "host", "client.json")
+	hostSyncDir := filepath.Join(tmp, "host", "sync")
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{
+		"setup", "--data-dir", hostDataDir, "--config", hostCfgPath, "--sync-dir", hostSyncDir,
+		"--no-open", "--no-service", "--no-start", "--json",
+	}, &out, &errBuf); code != 0 {
+		t.Fatalf("onno setup failed (%d): %s", code, errBuf.String())
+	}
+
+	st, err := store.Open(ctx, filepath.Join(hostDataDir, "onno.db"))
+	if err != nil {
+		t.Fatalf("open host db: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	authSvc := auth.NewService(st, auth.Options{})
+	srv, err := httpapi.NewServer(st, authSvc, httpapi.ServerConfig{
+		ListenAddr:        "127.0.0.1:0",
+		DataDir:           hostDataDir,
+		LocalLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	cfg, err := syncengine.LoadConfig(hostCfgPath, nil)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	cfg.HubURL = ts.URL
+	if err := syncengine.SaveConfig(hostCfgPath, cfg, nil); err != nil {
+		t.Fatalf("save config: %v", err)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"invite", "--config", hostCfgPath, "--name", "RejectMe", "--folder", "/", "--access", "read", "--json"}, &out, &errBuf); code != 0 {
+		t.Fatalf("onno invite failed (%d): %s", code, errBuf.String())
+	}
+	var invResp struct {
+		Invite struct {
+			ID string `json:"id"`
+		} `json:"invite"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &invResp); err != nil {
+		t.Fatalf("unmarshal invite: %v", err)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"invites", "reject", "--config", hostCfgPath, invResp.Invite.ID}, &out, &errBuf); code != 0 {
+		t.Fatalf("onno invites reject failed (%d): %s", code, errBuf.String())
+	}
+	want := "Invite " + invResp.Invite.ID + " rejected."
+	if strings.TrimSpace(out.String()) != want {
+		t.Fatalf("got %q, want %q", strings.TrimSpace(out.String()), want)
+	}
+}
+
+func TestStatusReportsSyncedIgnoredAndOfflineState(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	hostDataDir := filepath.Join(tmp, "host", "data")
+	hostCfgPath := filepath.Join(tmp, "host", "client.json")
+	hostSyncDir := filepath.Join(tmp, "host", "sync")
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{
+		"setup", "--data-dir", hostDataDir, "--config", hostCfgPath, "--sync-dir", hostSyncDir,
+		"--no-open", "--no-service", "--no-start", "--json",
+	}, &out, &errBuf); code != 0 {
+		t.Fatalf("onno setup failed (%d): %s", code, errBuf.String())
+	}
+
+	st, err := store.Open(ctx, filepath.Join(hostDataDir, "onno.db"))
+	if err != nil {
+		t.Fatalf("open host db: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	authSvc := auth.NewService(st, auth.Options{})
+	srv, err := httpapi.NewServer(st, authSvc, httpapi.ServerConfig{
+		ListenAddr:        "127.0.0.1:0",
+		DataDir:           hostDataDir,
+		LocalLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+
+	cfg, err := syncengine.LoadConfig(hostCfgPath, nil)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	cfg.HubURL = ts.URL
+	if err := syncengine.SaveConfig(hostCfgPath, cfg, nil); err != nil {
+		t.Fatalf("save config: %v", err)
+	}
+
+	if err := os.MkdirAll(hostSyncDir, 0o755); err != nil {
+		t.Fatalf("mkdir syncDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(hostSyncDir, "hello.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatalf("write hello.txt: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(hostSyncDir, ".DS_Store"), []byte("ignored"), 0o600); err != nil {
+		t.Fatalf("write .DS_Store: %v", err)
+	}
+
+	// Sync passing --sync-dir equal to cfg.SyncDir (matching documented command).
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"sync", "--config", hostCfgPath, "--sync-dir", hostSyncDir, "--once"}, &out, &errBuf); code != 0 {
+		t.Fatalf("onno sync failed (%d): %s", code, errBuf.String())
+	}
+
+	// Query `onno status --json` while hub is online.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"status", "--config", hostCfgPath, "--json"}, &out, &errBuf); code != 0 {
+		t.Fatalf("onno status failed (%d): %s", code, errBuf.String())
+	}
+	var stOnline struct {
+		HubRunning      bool   `json:"hub_running"`
+		State           string `json:"state"`
+		SyncedFileCount int    `json:"synced_file_count"`
+		IgnoredCount    int    `json:"ignored_count"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &stOnline); err != nil {
+		t.Fatalf("unmarshal online status: %v", err)
+	}
+	if !stOnline.HubRunning || stOnline.State != "synced" || stOnline.SyncedFileCount != 1 || stOnline.IgnoredCount != 1 {
+		t.Fatalf("unexpected online status: %+v", stOnline)
+	}
+
+	// Stop hub and verify `onno status --json` reports offline state.
+	ts.Close()
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"status", "--config", hostCfgPath, "--json"}, &out, &errBuf); code != 0 {
+		t.Fatalf("onno status offline failed (%d): %s", code, errBuf.String())
+	}
+	var stOffline struct {
+		HubRunning bool   `json:"hub_running"`
+		State      string `json:"state"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &stOffline); err != nil {
+		t.Fatalf("unmarshal offline status: %v", err)
+	}
+	if stOffline.HubRunning || stOffline.State != "offline" {
+		t.Fatalf("unexpected offline status: %+v", stOffline)
+	}
+}
+
+func TestResolveHelpIncludesPathArgument(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	code := run([]string{"resolve", "--help"}, &out, &errBuf)
+	if code != 2 {
+		t.Fatalf("expected exit code 2 for --help, got %d", code)
+	}
+	if !strings.Contains(errBuf.String(), "Usage: onno resolve [flags] <remote-path>") {
+		t.Fatalf("resolve --help missing positional path syntax; got:\n%s", errBuf.String())
+	}
+}
