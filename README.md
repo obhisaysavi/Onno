@@ -45,7 +45,7 @@ Your agent reads [`prompt.md`](prompt.md), wires up `onno mcp`, gets its own sco
 4. **On the joined PC:**
    - Open its scoped Web UI: `onno open`
    - Sync a local folder: `onno sync`
-   - Mount as a virtual drive: `onno mount O:` (Windows) / `onno mount ~/OnnoDrive` (macOS & Linux)
+   - Mount as a virtual drive: `onno mount O:` (Windows) / `onno mount ~/OnnoDrive` (Linux &amp; macOS — experimental)
 
 ---
 
@@ -60,7 +60,7 @@ onno get /notes.md               # download
 onno search "budget"             # full-text search
 onno history /notes.md           # view revisions & who edited
 onno sync                        # live two-way folder sync
-onno mount O:                    # virtual drive (WinFsp / FUSE3 verified; macOS NFSv3 experimental/unverified)
+onno mount O:                    # virtual drive (Windows WinFsp verified; Linux FUSE3 & macOS NFSv3 experimental)
 ```
 
 ---
@@ -71,6 +71,7 @@ onno mount O:                    # virtual drive (WinFsp / FUSE3 verified; macOS
 - **Zero-loss edits:** 3-way line auto-merge, conflict copies on overlap, full version history, and recoverable Trash.
 - **Two UIs, one hub:** Full **Host UI** for the owner (Files, Sharing, Approvals, Phone QR, Devices & Agents, Settings) and a clean **Shared UI** for joined PCs scoped strictly to their granted folders.
 - **First-class AI agents (MCP):** 12 folder-scoped tools over stdio (`onno mcp`) or Streamable HTTP (`/mcp`), with revision conflict diffs and prompt-injection warnings.
+- **Platform support:** Windows (`amd64`) verified end-to-end; **Linux and macOS are experimental** (see [state.md](state.md)).
 - **Private by default:** Loopback-only until you enable sharing (`lan` with pinned TLS; `tailscale` and `domain` Let's Encrypt modes are implemented but live network tests remain `UNVERIFIED` — see [state.md](state.md)).
 
 ---
