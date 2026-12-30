@@ -168,6 +168,35 @@ test('Sharing Revoke asks for confirmation before revoking access', async ({ bro
   await row.getByRole('button', { name: /^Revoke$/i }).click();
   const dialog = page.getByRole('dialog', { name: /Revoke access/i });
   await expect(dialog).toBeVisible();
+
+  // Keyboard focus must stay trapped inside the dialog across Tab / Shift+Tab.
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    const inside = await page.evaluate(() => {
+      const dlg = document.querySelector('[role="dialog"]');
+      return Boolean(dlg && document.activeElement && dlg.contains(document.activeElement));
+    });
+    expect(inside).toBe(true);
+  }
+  await page.keyboard.press('Shift+Tab');
+  const insideShift = await page.evaluate(() => {
+    const dlg = document.querySelector('[role="dialog"]');
+    return Boolean(dlg && document.activeElement && dlg.contains(document.activeElement));
+  });
+  expect(insideShift).toBe(true);
+
+  // Accidental backdrop click must NOT close the dialog.
+  await dialog.click({ position: { x: 8, y: 8 } });
+  await expect(dialog).toBeVisible();
+
+  // Pressing Escape closes the dialog without revoking.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(row).toBeVisible();
+
+  // Cancel button also closes without revoking.
+  await row.getByRole('button', { name: /^Revoke$/i }).click();
+  await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: /Cancel/i }).click();
   await expect(dialog).toBeHidden();
   await expect(row).toBeVisible();
