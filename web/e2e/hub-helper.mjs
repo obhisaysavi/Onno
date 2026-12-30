@@ -160,14 +160,39 @@ export async function apiDeleteFile(hubUrl, bearerToken, filePath) {
 }
 
 export async function startHub(binPath, tempRootDir) {
-  const dataDir = fs.mkdtempSync(path.join(tempRootDir, 'hub-data-'));
+  const runDir = fs.mkdtempSync(path.join(tempRootDir, 'hub-run-'));
+  const dataDir = path.join(runDir, 'data');
+  const cfgPath = path.join(runDir, 'client.json');
+  const syncDir = path.join(runDir, 'sync');
   const port = await getFreePort();
   const listenAddr = `127.0.0.1:${port}`;
   const url = `http://${listenAddr}`;
 
+  const setupRes = spawnSync(
+    binPath,
+    [
+      'setup',
+      '--data-dir',
+      dataDir,
+      '--listen',
+      listenAddr,
+      '--config',
+      cfgPath,
+      '--sync-dir',
+      syncDir,
+      '--no-open',
+      '--no-service',
+      '--no-start',
+    ],
+    { cwd: REPO_DIR, encoding: 'utf8' },
+  );
+  if (setupRes.status !== 0) {
+    throw new Error(`onno setup failed (${setupRes.status}):\n${setupRes.stdout}\n${setupRes.stderr}`);
+  }
+
   const child = spawn(
     binPath,
-    ['hub', '--listen', listenAddr, '--data-dir', dataDir, '--allow-insecure-http'],
+    ['hub', '--listen', listenAddr, '--local-http', '--data-dir', dataDir],
     {
       cwd: REPO_DIR,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -176,46 +201,44 @@ export async function startHub(binPath, tempRootDir) {
 
   let stdoutBuf = '';
   let stderrBuf = '';
-  const setupCode = await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      reject(
-        new Error(
-          `Timed out waiting for setup code.\nstdout: ${stdoutBuf}\nstderr: ${stderrBuf}`,
-        ),
-      );
-    }, 15_000);
-
-    child.stdout?.on('data', (chunk) => {
-      stdoutBuf += chunk.toString('utf8');
-      const m = stdoutBuf.match(/One-time setup code:\s*(\S+)/);
-      if (m) {
-        clearTimeout(timeout);
-        resolve(m[1]);
-      }
-    });
-    child.stderr?.on('data', (chunk) => {
-      stderrBuf += chunk.toString('utf8');
-    });
-    child.on('exit', (code) => {
-      clearTimeout(timeout);
-      reject(new Error(`Hub exited early (${code}).\nstdout: ${stdoutBuf}\nstderr: ${stderrBuf}`));
-    });
+  child.stdout?.on('data', (chunk) => {
+    stdoutBuf += chunk.toString('utf8');
+  });
+  child.stderr?.on('data', (chunk) => {
+    stderrBuf += chunk.toString('utf8');
   });
 
   const deadline = Date.now() + 15_000;
+  let healthy = false;
   while (Date.now() < deadline) {
     try {
       const res = await fetch(`${url}/api/v1/health`);
-      if (res.ok) break;
+      if (res.ok) {
+        healthy = true;
+        break;
+      }
     } catch {
       // retry
     }
     await new Promise((r) => setTimeout(r, 150));
   }
+  if (!healthy) {
+    child.kill('SIGKILL');
+    throw new Error(`Hub did not become healthy at ${url}.\nstdout: ${stdoutBuf}\nstderr: ${stderrBuf}`);
+  }
 
   return {
     url,
-    setupCode,
+    mintOpenURL: () => {
+      const res = spawnSync(binPath, ['open', '--config', cfgPath, '--no-browser'], {
+        cwd: REPO_DIR,
+        encoding: 'utf8',
+      });
+      if (res.status !== 0) {
+        throw new Error(`onno open failed (${res.status}):\n${res.stdout}\n${res.stderr}`);
+      }
+      return res.stdout.trim();
+    },
     stop: async () => {
       if (!child.killed) {
         child.kill('SIGTERM');

@@ -73,14 +73,9 @@ test('T-11 end-to-end: Devices & Agents, Selective Sync, Ignored opt-in, Tokens 
   });
 
   try {
-    // 1. Setup admin account
-    await page.goto(hub.url);
-    await page.getByLabel('Setup code').fill(hub.setupCode);
-    await page.getByLabel('Your name').fill('Avi');
-    await page.getByLabel('Username').fill('avi');
-    await page.getByLabel('Password', { exact: true }).fill('toast-and-ink-2026!');
-    await page.getByRole('button', { name: 'Create admin account' }).click();
-    await expect(page.getByRole('heading', { name: 'This folder is empty' })).toBeVisible();
+    // 1. Open session via passwordless single-use login link
+    await page.goto(hub.mintOpenURL());
+    await expect(page.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
 
     // Seed two real folders (/projects and /docs) via UI/API so selective sync & Ignored have real folders
     await page.evaluate(async () => {

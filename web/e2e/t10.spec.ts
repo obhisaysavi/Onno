@@ -81,13 +81,10 @@ test('T-10 end-to-end: Scenario 6 mobile quick edit, Scenario 5 history/trash re
   });
 
   try {
-    // 1. Setup admin account
-    await page.goto(hub.url);
-    await page.getByLabel('Setup code').fill(hub.setupCode);
-    await page.getByLabel('Your name').fill('Avi');
-    await page.getByLabel('Username').fill('avi');
-    await page.getByLabel('Password', { exact: true }).fill('toast-and-ink-2026!');
-    await page.getByRole('button', { name: 'Create admin account' }).click();
+    // 1. Open session via passwordless single-use login link and navigate to Files
+    await page.goto(hub.mintOpenURL());
+    await expect(page.getByRole('heading', { name: /Welcome to/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Open Files' }).click();
     await expect(page.getByRole('heading', { name: 'This folder is empty' })).toBeVisible();
 
     // Create real AI agent token so files carry genuine Agent Ink Stamps ("Claude Code · MCP")
@@ -125,6 +122,7 @@ test('T-10 end-to-end: Scenario 6 mobile quick edit, Scenario 5 history/trash re
     );
 
     await page.reload();
+    await page.getByRole('button', { name: 'Open Files' }).click();
     await expect(page.getByText('agent-report.md')).toBeVisible({ timeout: 10_000 });
 
     // =========================================================================
